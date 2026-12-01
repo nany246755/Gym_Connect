@@ -1,6 +1,6 @@
 import { initials } from '@/logic/profile';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   Modal,
   Pressable,
@@ -14,7 +14,7 @@ import { MEMBER_TAB_BAR_SPACE } from '@/components/member-tab-bar';
 import { MemberPageHeader } from '@/components/member-page-header';
 import { useTheme } from '@/hooks/use-theme';
 
-import { useSharedSpottingRequests } from '../../../features/spotting/SpottingRequestsProvider';
+import { useSpottingScreenViewModel } from '@/features/spotting/useSpottingScreenViewModel';
 import { DEMO_MEMBERS } from '../../../features/spotting/useSpottingRequests';
 import type { CancellationReason, SpottingRequest } from '../../../features/spotting/types';
 
@@ -22,46 +22,18 @@ const CANCEL_REASONS: CancellationReason[] = [
   'No longer need assistance', 'Spotter unavailable', 'Leaving the gym', 'Other',
 ];
 
-type Tab = 'active' | 'mine';
-
 export default function SpottingScreen() {
   const colors = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { tab: requestedTab } = useLocalSearchParams<{ tab?: string }>();
-  const [localTab, setTab] = useState<Tab>('active');
-  const [previousTab, setPreviousTab] = useState(requestedTab);
-  const tab = requestedTab !== previousTab ? (requestedTab === 'mine' ? 'mine' : 'active') : localTab;
-  if (requestedTab !== previousTab) {
-    setPreviousTab(requestedTab);
-    setTab(tab);
-  }
-  const [cancelId, setCancelId] = useState<string | null>(null);
-
   const {
     requests, now, currentUserId, setCurrentUserId,
     myActiveRequest, availableRequests, acceptRequest,
     completeRequest, cancelRequest,
     canRequestSpot, attendanceReady, branchName,
-  } = useSharedSpottingRequests();
-
-
-  const myAcceptedSpotting = requests.find(request =>
-    request.acceptedBy === currentUserId && request.status === 'accepted'
-  );
-  const latestClosedRequest = requests.find(request =>
-    request.requesterId === currentUserId &&
-    (request.status === 'expired' || request.status === 'cancelled' || request.status === 'completed')
-  );
-
-  function timeRemaining(expiresAt: number) {
-    const seconds = Math.max(0, Math.ceil((expiresAt - now) / 1000));
-    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  }
-
-  function confirmCancel(reason: CancellationReason) {
-    if (cancelId) cancelRequest(cancelId, reason);
-    setCancelId(null);
-  }
+    tab, setTab, cancelId, setCancelId, myAcceptedSpotting,
+    latestClosedRequest, timeRemaining, confirmCancel,
+  } = useSpottingScreenViewModel(requestedTab);
 
   function requestCard(request: SpottingRequest) {
     return (
