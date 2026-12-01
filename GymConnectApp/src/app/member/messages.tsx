@@ -1,4 +1,3 @@
-import { useSavedProfile } from '@/hooks/use-saved-profile';
 import { initials } from '@/logic/profile';
 // Gym Connect - FR08 Messages
 // Conversations List + Individual Chat
@@ -6,7 +5,7 @@ import {
   router,
   useLocalSearchParams,
 } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRef } from 'react';
 
 import {
   FlatList,
@@ -21,17 +20,9 @@ import {
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { mockUser } from '@/data/mock-user';
 import { firstName } from '@/logic/dashboard';
-
-import {
-  useMessaging,
-} from '../../features/messaging/MessagingContext';
-
-import type {
-  ChatMessage,
-  Conversation,
-} from '../../features/messaging/types';
+import { useMessagesViewModel, type ConversationItem } from '@/features/messaging/useMessagesViewModel';
+import type { ChatMessage } from '@/features/messaging/types';
 
 // ==========================================
 // DESIGN SYSTEM
@@ -47,25 +38,6 @@ const C = {
   softYellow: '#FFF4DA',
   softGray: '#EEF0F4',
 };
-
-const MEMBER_NAMES: Record<string, string> = {
-  'user-andro': mockUser.fullName, // the signed-in member, same as My Profile
-  'member-maya': 'Maya Brooks',
-  'member-omar': 'Omar Hassan',
-  'member-jordan': 'Jordan Lee',
-  'member-sarah': 'Sarah Ahmed',
-  'member-alex': 'Alex Rivera',
-};
-type DemoMemberId = 'user-andro' | 'member-maya';
-
-interface ConversationItem {
-  conversation: Conversation;
-  partnerId: string;
-  partnerName: string;
-  lastMessage?: ChatMessage;
-  unreadCount: number;
-  isConnected: boolean;
-}
 
 // ==========================================
 // HELPER FUNCTIONS
@@ -89,254 +61,14 @@ function formatTime(value?: string): string {
 // ==========================================
 
 function MessagesContent() {
-  const profile = useSavedProfile();
-  const memberName = useCallback((id: string) => id === profile.id ? profile.fullName : MEMBER_NAMES[id] ?? id, [profile.id, profile.fullName]);
-  const { partnerId: requestedPartnerId } =
-    useLocalSearchParams<{
-      partnerId?: string;
-    }>();
-
   const {
-    conversations,
-    messages,
-    isConnected,
-    getOrCreateConversation,
-    getConversationMessages,
-    getUnreadCount,
-    getTotalUnreadCount,
-    markMessagesAsRead,
-    sendMessage,
-  } = useMessaging();
-
-  // Demo switch for testing both users.
-  // We will remove this during integration.
-
-  const [currentMemberId, setCurrentMemberId] =
-    useState<DemoMemberId>('user-andro');
-
-  const [search, setSearch] = useState('');
-
-  const [selectedConversationId, setSelectedConversationId] =
-    useState<string | null>(null);
-
-  const [messageText, setMessageText] = useState('');
-
+    currentMemberId, search, setSearch, messageText, setMessageText,
+    memberName, filteredConversations, selectedConversation, partnerId,
+    canSend, chatMessages, getTotalUnreadCount,
+    openConversation, closeConversation, switchDemoMember, handleSendMessage,
+  } = useMessagesViewModel();
+  // Scrolling belongs to the View; conversation state and actions belong to its ViewModel.
   const chatListRef = useRef<FlatList<ChatMessage>>(null);
-
-  const handledPartnerRef = useRef<string | null>(null);
-
-  // ==========================================
-  // ==========================================
-  // OPEN CHAT FROM WORKOUT PARTNERS
-  // ==========================================
-
-  useEffect(() => {
-    if (
-      !requestedPartnerId ||
-      handledPartnerRef.current === requestedPartnerId
-    ) {
-      return;
-    }
-
-    // Find an existing conversation or create
-    // an empty one if the members are connected.
-
-    let active = true;
-    Promise.resolve().then(() => {
-      if (!active) return;
-      const conversation = getOrCreateConversation(
-        'user-andro',
-        requestedPartnerId
-      );
-
-      if (!conversation) {
-        return;
-      }
-
-      handledPartnerRef.current = requestedPartnerId;
-
-      // Return to the signed-in member when opening a conversation
-      // from their Workout Partners screen.
-
-      setCurrentMemberId('user-andro');
-
-      setSelectedConversationId(conversation.id);
-
-      setMessageText('');
-    });
-    return () => {
-      active = false;
-    };
-  }, [
-    requestedPartnerId,
-    getOrCreateConversation,
-  ]);
-  // BUILD CONVERSATION LIST
-  // ==========================================
-
-  const conversationItems = useMemo<ConversationItem[]>(
-    () =>
-      conversations
-        .filter((conversation) =>
-          conversation.participantIds.includes(
-            currentMemberId
-          )
-        )
-        .map((conversation) => {
-          const partnerId =
-            conversation.participantIds.find(
-              (id) => id !== currentMemberId
-            ) ?? '';
-
-          const conversationMessages = messages
-            .filter(
-              (message) =>
-                message.conversationId ===
-                conversation.id
-            )
-            .sort(
-              (a, b) =>
-                new Date(b.createdAt).getTime() -
-                new Date(a.createdAt).getTime()
-            );
-
-          return {
-            conversation,
-            partnerId,
-            partnerName: memberName(partnerId),
-            lastMessage: conversationMessages[0],
-            unreadCount: getUnreadCount(
-              conversation.id,
-              currentMemberId
-            ),
-            isConnected: isConnected(
-              currentMemberId,
-              partnerId
-            ),
-          };
-        })
-        .sort(
-          (a, b) =>
-            new Date(
-              b.conversation.updatedAt
-            ).getTime() -
-            new Date(
-              a.conversation.updatedAt
-            ).getTime()
-        ),
-    [
-      conversations,
-      messages,
-      currentMemberId,
-      getUnreadCount,
-      isConnected,
-      memberName,
-    ]
-  );
-
-  const filteredConversations = useMemo(
-    () =>
-      conversationItems.filter((item) =>
-        item.partnerName
-          .toLowerCase()
-          .includes(search.trim().toLowerCase())
-      ),
-    [conversationItems, search]
-  );
-
-  const selectedConversation = conversations.find(
-    (item) => item.id === selectedConversationId
-  );
-
-  const partnerId =
-    selectedConversation?.participantIds.find(
-      (id) => id !== currentMemberId
-    ) ?? '';
-
-  const canSend = selectedConversation
-    ? isConnected(currentMemberId, partnerId)
-    : false;
-
-  const chatMessages = selectedConversationId
-    ? getConversationMessages(selectedConversationId)
-    : [];
-
-  const unreadInOpenChat = selectedConversationId
-    ? getUnreadCount(
-      selectedConversationId,
-      currentMemberId
-    )
-    : 0;
-
-  // ==========================================
-  // AUTOMATIC READ STATUS
-  // ==========================================
-
-  useEffect(() => {
-    if (
-      selectedConversationId &&
-      unreadInOpenChat > 0
-    ) {
-      markMessagesAsRead(
-        selectedConversationId,
-        currentMemberId
-      );
-    }
-  }, [
-    selectedConversationId,
-    currentMemberId,
-    unreadInOpenChat,
-    markMessagesAsRead,
-  ]);
-
-  // ==========================================
-  // SCREEN ACTIONS
-  // ==========================================
-
-  function openConversation(conversationId: string) {
-    setMessageText('');
-    setSelectedConversationId(conversationId);
-  }
-
-  function closeConversation() {
-    setSelectedConversationId(null);
-    setMessageText('');
-  }
-
-  function switchDemoMember() {
-    closeConversation();
-
-    setSearch('');
-
-    setCurrentMemberId((previous) =>
-      previous === 'user-andro'
-        ? 'member-maya'
-        : 'user-andro'
-    );
-  }
-
-  function handleSendMessage() {
-    if (
-      !selectedConversationId ||
-      !partnerId ||
-      !canSend ||
-      !messageText.trim()
-    ) {
-      return;
-    }
-
-    const success = sendMessage({
-      conversationId: selectedConversationId,
-      senderId: currentMemberId,
-      receiverId: partnerId,
-      text: messageText,
-    });
-
-    if (success) {
-      setMessageText('');
-    }
-  }
-
   // ==========================================
   // CHAT MESSAGE BUBBLE
   // ==========================================

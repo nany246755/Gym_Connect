@@ -1,7 +1,7 @@
 
-import { useState } from 'react';
 import { Stack, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useLoginViewModel } from '@/features/auth/useLoginViewModel';
 
 import {
   Alert,
@@ -24,19 +24,14 @@ const gymConnectLogo = require(
 );
 
 export default function LoginScreen() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState<'member' | 'admin'>('member');
+  const { email, setEmail, password, setPassword, showPassword, setShowPassword, role, setRole, validate } = useLoginViewModel();
 
   // Temporary navigation-only demo.
   // Firebase Authentication will replace this in Phase 2.
   const handleLogin = () => {
-    if (!email.trim() || !password.trim()) {
-      Alert.alert(
-        'Missing information',
-        'Please enter your email and password.'
-      );
+    const error = validate();
+    if (error) {
+      Alert.alert('Invalid sign-in details', error);
       return;
     }
 

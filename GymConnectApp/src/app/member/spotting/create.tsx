@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   Alert,
   Modal,
@@ -13,52 +13,28 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/use-theme';
 
-import { useSharedSpottingRequests } from '../../../features/spotting/SpottingRequestsProvider';
-
-const EXERCISES = [
-  'Bench Press', 'Incline Bench Press', 'Squat', 'Deadlift', 'Shoulder Press',
-];
-const EQUIPMENT = [
-  'Bench 01 · Strength Floor', 'Bench 02 · Strength Floor',
-  'Bench 03 · Strength Floor', 'Squat Rack 01', 'Squat Rack 02',
-];
+import { useCreateSpotRequestViewModel } from '@/features/spotting/useCreateSpotRequestViewModel';
 
 export default function CreateSpotRequestScreen() {
   const colors = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { createRequest, myActiveRequest, canRequestSpot, attendanceReady, branchName } = useSharedSpottingRequests();
-  const [exercise, setExercise] = useState('');
-  const [location, setLocation] = useState('');
-  const [weight, setWeight] = useState('');
-  const [selector, setSelector] = useState<'exercise' | 'location' | null>(null);
+  const {
+    exercise, setExercise, location, setLocation, weight, setWeight,
+    selector, setSelector, options, myActiveRequest,
+    canRequestSpot, attendanceReady, branchName, submitRequest,
+  } = useCreateSpotRequestViewModel();
 
-  function submitRequest() {
-    if (!attendanceReady) return;
-    if (!canRequestSpot) {
+  function handleSubmit() {
+    const result = submitRequest();
+    if (result.type === 'not-ready') return;
+    if (result.type === 'check-in') {
       router.push('/member/branch');
       return;
     }
-    if (!exercise || !location) {
-      Alert.alert('Missing information', 'Please select an exercise and equipment location.');
+    if (result.type === 'error') {
+      Alert.alert(result.title, result.message);
       return;
     }
-
-    const parsedWeight = weight.trim()
-      ? Number(weight.trim().replace(',', '.'))
-      : undefined;
-
-    if (parsedWeight !== undefined && (!Number.isFinite(parsedWeight) || parsedWeight <= 0)) {
-      Alert.alert('Invalid weight', 'Please enter a valid weight in kilograms.');
-      return;
-    }
-
-    const created = createRequest(exercise, location, parsedWeight);
-    if (!created) {
-      Alert.alert('Active request', 'You already have an active spotting request.');
-      return;
-    }
-
-    // Open the shared request tracker after successful creation.
     router.replace({
       pathname: '/member/spotting',
       params: {
@@ -66,8 +42,6 @@ export default function CreateSpotRequestScreen() {
       }
     });
   }
-
-  const options = selector === 'exercise' ? EXERCISES : EQUIPMENT;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -123,7 +97,7 @@ export default function CreateSpotRequestScreen() {
 
         <Pressable
           style={[styles.submit, !!myActiveRequest && styles.disabled]}
-          onPress={submitRequest}
+          onPress={handleSubmit}
           disabled={!attendanceReady || !!myActiveRequest}
           accessibilityRole="button"
         >
