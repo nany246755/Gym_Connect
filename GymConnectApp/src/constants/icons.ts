@@ -137,6 +137,26 @@ export const Icons = {
     android: 'login',
     web: 'login'
   },
+  timer: {
+    ios: 'timer',
+    android: 'timer',
+    web: 'timer'
+  },
+  play: {
+    ios: 'play.fill',
+    android: 'play_arrow',
+    web: 'play_arrow'
+  },
+  pause: {
+    ios: 'pause.fill',
+    android: 'pause',
+    web: 'pause'
+  },
+  vibrate: {
+    ios: 'iphone.radiowaves.left.and.right',
+    android: 'vibration',
+    web: 'vibration'
+  },
 } satisfies Record<string, SymbolViewProps['name']>;
 
 export type IconName = SymbolViewProps['name'];

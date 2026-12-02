@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from './themed-text';
 
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, SportFonts, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 type BottomSheetProps = {
@@ -13,10 +13,11 @@ type BottomSheetProps = {
   onClose: () => void;
   children: ReactNode;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>; // lets the caller scroll the list, e.g. to the selected item
+  sport?: boolean; // use the sport palette and fonts (redesigned member pages)
 };
 
 // Slide-up panel for picking from a list; tapping outside or the back button closes it.
-export function BottomSheet({ visible, title, onClose, children, scrollRef }: BottomSheetProps) {
+export function BottomSheet({ visible, title, onClose, children, scrollRef, sport }: BottomSheetProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -34,15 +35,15 @@ export function BottomSheet({ visible, title, onClose, children, scrollRef }: Bo
           style={[
             styles.sheet,
             {
-              backgroundColor: theme.backgroundElement,
+              backgroundColor: sport ? theme.sportSurface : theme.backgroundElement,
               paddingBottom: insets.bottom + Spacing.three
             },
           ]}>
           <View style={[styles.handle, {
-            backgroundColor: theme.border
+            backgroundColor: sport ? theme.sportBorder : theme.border
           }]} />
           {title && (
-            <ThemedText type="smallBold" style={styles.title}>
+            <ThemedText type="smallBold" style={[styles.title, sport && { fontFamily: SportFonts.heading, fontSize: 22, lineHeight: 28, color: theme.sportText }]}>
               {title}
             </ThemedText>
           )}
