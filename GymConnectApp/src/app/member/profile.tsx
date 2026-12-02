@@ -1,53 +1,42 @@
-
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, Image as RNImage, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomSheet } from '@/components/bottom-sheet';
-import { memberHeaderStyles } from '@/components/member-header-styles';
-import { Button } from '@/components/button';
-import { Chip } from '@/components/chip';
 import { MEMBER_TAB_BAR_SPACE, useHideMemberTabBar } from '@/components/member-tab-bar';
-import { SegmentedControl } from '@/components/segmented-control';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Icons as ICONS, type IconName } from '@/constants/icons';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { PressScale } from '@/components/press-scale';
+import { SportChip } from '@/components/sport-chip';
+import { SportSegmented } from '@/components/sport-segmented';
+import { WeightPlates } from '@/components/weight-plates';
+import { Icons, type IconName } from '@/constants/icons';
+import { MaxContentWidth, SportFonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { isBranchOpen } from '@/logic/branchAvailability';
-import {
-  formatTime,
-  initials,
-  isLaterTime,
-  memberSince,
-  SCHEDULE_SLOTS,
-  sessionLength,
-} from '@/logic/profile';
+import { formatTime, initials, isLaterTime, memberSince, SCHEDULE_SLOTS, sessionLength } from '@/logic/profile';
 import { useProfile } from '@/logic/use-profile';
 import type { Branch } from '@/types/branch';
 import { APPEARANCE_MODES } from '@/types/settings';
 import { FITNESS_LEVELS, TRAINING_STYLES, WEEK_DAYS } from '@/types/user';
 
-const AVATAR_SIZE = 88;
+const AVATAR_SIZE = 104;
 const LAST_SLOT = SCHEDULE_SLOTS[SCHEDULE_SLOTS.length - 1];
+const SAVE_BAR_SPACE = 110;
 
 // Keep Profile's short display names while sharing the complete branch names.
 const shortBranchName = (name: string) => name.replace(/ Branch$/, '');
 
+// Sections slide up one after another when the screen opens.
+const enter = (step: number) => FadeInDown.duration(380).delay(step * 60);
+
 // Screen 8 — Member Profile (FR-9).
 export default function ProfileScreen() {
   const theme = useTheme();
+  const scheme = useColorScheme();
   const insets = useSafeAreaInsets();
 
   const [sheet, setSheet] = useState<'branch' | 'from' | 'to' | null>(null);
@@ -79,13 +68,13 @@ export default function ProfileScreen() {
 
   if (loading || !user) {
     return (
-      <ThemedView style={[styles.container, styles.centered]}>
+      <View style={[styles.container, styles.centered, { backgroundColor: theme.sportBackground }]}>
         {loading ? (
-          <ActivityIndicator color={theme.accent} />
+          <ActivityIndicator color={theme.sportLime} />
         ) : (
-          <ThemedText themeColor="textSecondary">{error}</ThemedText>
+          <Text style={[styles.body, { color: theme.sportTextSecondary }]}>{error}</Text>
         )}
-      </ThemedView>
+      </View>
     );
   }
 
@@ -95,257 +84,137 @@ export default function ProfileScreen() {
   const selectedSlot = sheet === 'from' ? user.scheduleFrom : user.scheduleTo;
 
   // End times must be later than the start.
-  const slotEnabled = (slot: string) =>
-    sheet === 'to'
-      ? isLaterTime(slot, user.scheduleFrom)
-      : slot !== LAST_SLOT;
+  const slotEnabled = (slot: string) => (sheet === 'to' ? isLaterTime(slot, user.scheduleFrom) : slot !== LAST_SLOT);
+  const scrollTarget = slotEnabled(selectedSlot) ? selectedSlot : SCHEDULE_SLOTS.find(slotEnabled);
 
-  const scrollTarget = slotEnabled(selectedSlot)
-    ? selectedSlot
-    : SCHEDULE_SLOTS.find(slotEnabled);
+  const stats = [
+    [String(user.scheduleDays.length), 'Days / week'],
+    [sessionLength(user.scheduleFrom, user.scheduleTo), 'Per session'],
+    [memberSince(user.createdAt), 'Member since'],
+  ];
 
   return (
-    <ThemedView style={styles.container}>
-      <StatusBar style="light" />
+    <View style={[styles.container, { backgroundColor: theme.sportBackground }]}>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
 
       <ScrollView
-        contentContainerStyle={[
-          styles.scroll,
-          !showSaveBar && {
-            paddingBottom: MEMBER_TAB_BAR_SPACE + insets.bottom
-          },
-        ]}>
-        {/* Profile Header */}
-        <View
-          style={[
-            memberHeaderStyles.hero,
-            {
-              backgroundColor: theme.hero,
-              paddingTop: insets.top + Spacing.three,
-            },
-          ]}
-        >
-          <View style={[memberHeaderStyles.inner, {
-            alignItems: 'center'
-          }]}>
-            <ThemedText
-              type="smallBold"
-              style={[memberHeaderStyles.brand, {
-                color: theme.accent
-              }]}
-            >
-              GYM CONNECT
-            </ThemedText>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Change profile photo"
-              onPress={pickAvatar}
-              style={[
-                styles.avatar,
-                {
-                  borderColor: theme.accent,
-                  backgroundColor: theme.heroChip,
-                },
-              ]}
-            >
-              {user.avatarUrl ? (
-                <Image
-                  source={{
-                    uri: user.avatarUrl
-                  }}
-                  style={styles.avatarImage}
-                  contentFit="cover"
-                />
-              ) : (
-                <ThemedText
-                  type="subtitle"
-                  style={{
-                    color: theme.heroText
-                  }}
-                >
-                  {initials(user.fullName)}
-                </ThemedText>
-              )}
-
-              <View
-                style={[
-                  styles.cameraBadge,
-                  {
-                    backgroundColor: theme.accent,
-                    borderColor: theme.hero,
-                  },
-                ]}
-              >
-                <SymbolView
-                  name={ICONS.camera}
-                  size={14}
-                  tintColor={theme.onAccent}
-                />
-              </View>
-            </Pressable>
-
-            <ThemedText
-              type="subtitle"
-              style={[styles.name, {
-                color: theme.heroText
-              }]}
-              numberOfLines={1}
-            >
-              {user.fullName}
-            </ThemedText>
-
-            <ThemedText
-              type="small"
-              style={{
-                color: theme.heroSubtext
-              }}
-              numberOfLines={1}
-            >
-              {user.email}
-            </ThemedText>
-
-            <View style={styles.pills}>
-              <View
-                style={[
-                  styles.pill,
-                  {
-                    backgroundColor: theme.accent
-                  },
-                ]}
-              >
-                <ThemedText
-                  type="smallBold"
-                  style={{
-                    color: theme.onAccent
-                  }}
-                >
-                  {user.fitnessLevel}
-                </ThemedText>
-              </View>
-
-              {branch && (
-                <View
-                  style={[
-                    styles.pill,
-                    {
-                      backgroundColor: theme.heroChip
-                    },
-                  ]}
-                >
-                  <SymbolView
-                    name={ICONS.branch}
-                    size={14}
-                    tintColor={theme.heroText}
-                  />
-
-                  <ThemedText
-                    type="small"
-                    style={{
-                      color: theme.heroText
-                    }}
-                  >
-                    {shortBranchName(branch.name)}
-                  </ThemedText>
-                </View>
-              )}
-            </View>
+        contentContainerStyle={{
+          paddingBottom: (showSaveBar ? SAVE_BAR_SPACE : MEMBER_TAB_BAR_SPACE) + insets.bottom,
+        }}>
+        {/* Weight plates behind the athlete card, fading out behind the stats. */}
+        <View style={[styles.platesFrame, { height: insets.top + 300 }]} pointerEvents="none">
+          <View style={[styles.plates, { top: insets.top + 8 }]}>
+            <WeightPlates size={230} />
           </View>
         </View>
 
-        {/* Profile Body */}
-        <View style={styles.body}>
-          <View
-            style={[
-              styles.stats,
-              {
-                backgroundColor: theme.backgroundElement,
-                borderColor: theme.border,
-              },
-            ]}
-          >
-            {[
-              [String(user.scheduleDays.length), 'days / week'],
-              [
-                sessionLength(user.scheduleFrom, user.scheduleTo),
-                'per session',
-              ],
-              [memberSince(user.createdAt), 'member since'],
-            ].map(([value, label], i) => (
-              <View
-                key={label}
-                style={[
-                  styles.stat,
-                  i > 0 && {
-                    borderLeftWidth: 1,
-                    borderColor: theme.border,
-                  },
-                ]}
-              >
-                <ThemedText
-                  type="smallBold"
-                  style={styles.statValue}
-                >
-                  {value}
-                </ThemedText>
+        {/* Athlete card */}
+        <View style={[styles.inner, { paddingTop: insets.top + 20 }]}>
+          <Text style={[styles.brand, { color: theme.sportBrand }]}>GYM CONNECT</Text>
+          {theme.sportBrand !== theme.sportLime && <View style={[styles.brandBar, { backgroundColor: theme.sportLime }]} />}
 
-                <ThemedText
-                  type="small"
-                  themeColor="textSecondary"
-                >
-                  {label}
-                </ThemedText>
+          <Animated.View entering={enter(0)} style={styles.athlete}>
+            <PressScale
+              onPress={pickAvatar}
+              accessibilityLabel="Change profile photo"
+              style={[styles.avatarRing, { borderColor: theme.sportLime }]}>
+              <View style={[styles.avatar, { backgroundColor: theme.sportSurface }]}>
+                {user.avatarUrl ? (
+                  <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} contentFit="cover" />
+                ) : (
+                  <Text style={[styles.avatarInitials, { color: theme.sportText }]}>{initials(user.fullName)}</Text>
+                )}
+              </View>
+              <View style={[styles.cameraBadge, { backgroundColor: theme.sportLime, borderColor: theme.sportBackground }]}>
+                <SymbolView name={Icons.camera} size={16} tintColor={theme.sportOnLime} />
+              </View>
+            </PressScale>
+
+            <View style={styles.flex}>
+              <Text style={[styles.name, { color: theme.sportText }]} numberOfLines={2}>
+                {user.fullName.toUpperCase()}
+              </Text>
+              <Text style={[styles.small, { color: theme.sportTextSecondary }]} numberOfLines={1}>
+                {user.email}
+              </Text>
+              <View style={styles.pills}>
+                <View style={[styles.pill, { backgroundColor: theme.sportLime }]}>
+                  <SymbolView name={Icons.training} size={14} tintColor={theme.sportOnLime} />
+                  <Text style={[styles.pillText, { color: theme.sportOnLime }]}>{user.fitnessLevel}</Text>
+                </View>
+                {branch && (
+                  <View style={[styles.pill, styles.pillOutline, { borderColor: theme.sportTeal }]}>
+                    <SymbolView name={Icons.branch} size={14} tintColor={theme.sportText} />
+                    <Text style={[styles.pillText, { color: theme.sportText }]}>{shortBranchName(branch.name)}</Text>
+                  </View>
+                )}
+              </View>
+            </View>
+          </Animated.View>
+        </View>
+
+        <View style={[styles.inner, styles.content]}>
+          {/* Scoreboard */}
+          <Animated.View
+            entering={enter(1)}
+            style={[styles.stats, { backgroundColor: theme.sportSurface, borderColor: theme.sportBorder }]}>
+            {stats.map(([value, label], i) => (
+              <View key={label} style={[styles.stat, i > 0 && { borderLeftWidth: 1, borderColor: theme.sportBorder }]}>
+                {/* Longer values like "Oct 2026" step down a size so they fit the cell. */}
+                <Text
+                  style={[styles.statValue, value.length > 4 && styles.statValueLong, { color: theme.sportText }]}
+                  numberOfLines={1}>
+                  {value}
+                </Text>
+                <Text style={[styles.eyebrow, { color: theme.sportTextSecondary }]}>{label}</Text>
               </View>
             ))}
-          </View>
+          </Animated.View>
 
           {/* Training */}
-          <Card icon={ICONS.training} title="Training">
-            <FieldLabel>Fitness level</FieldLabel>
-
-            <SegmentedControl
+          <Section step={2} icon={Icons.training} title="Training">
+            <Eyebrow>Fitness level</Eyebrow>
+            <SportSegmented
               accessibilityLabel="Fitness level"
               options={FITNESS_LEVELS}
               value={user.fitnessLevel}
               onChange={setFitnessLevel}
             />
-
-            <FieldLabel>Training styles</FieldLabel>
-
+            <Eyebrow>Training styles</Eyebrow>
             <View style={styles.wrap}>
               {TRAINING_STYLES.map((style) => (
-                <Chip
+                <SportChip
                   key={style}
-                  tone="primary"
                   multiple
+                  check
                   label={style}
                   selected={user.trainingStyles.includes(style)}
                   onPress={() => toggleTrainingStyle(style)}
                 />
               ))}
             </View>
-
             <FieldError message={errors.trainingStyles} />
-          </Card>
+          </Section>
 
           {/* Schedule */}
-          <Card icon={ICONS.schedule} title="Schedule">
+          <Section step={3} icon={Icons.schedule} title="Schedule">
+            <Eyebrow>Training days</Eyebrow>
             <View style={styles.days}>
               {WEEK_DAYS.map((day) => (
-                <Chip
+                <SportChip
                   key={day}
-                  tone="primary"
                   multiple
-                  check={false}
                   label={day[0]}
                   accessibilityLabel={day}
                   selected={user.scheduleDays.includes(day)}
                   onPress={() => toggleDay(day)}
+                  containerStyle={styles.dayCell}
                   style={styles.day}
                 />
               ))}
             </View>
 
+            <Eyebrow>Session time</Eyebrow>
             <View style={styles.row}>
               {(
                 [
@@ -353,141 +222,75 @@ export default function ProfileScreen() {
                   ['to', 'To', user.scheduleTo],
                 ] as const
               ).map(([key, label, value]) => (
-                <Pressable
+                <PressScale
                   key={key}
-                  accessibilityRole="button"
                   accessibilityLabel={`${label} ${formatTime(value)}, change`}
                   onPress={() => setSheet(key)}
+                  containerStyle={styles.flex}
                   style={[
                     styles.timeBox,
                     {
-                      borderColor:
-                        key === 'to' && errors.scheduleTime
-                          ? theme.danger
-                          : theme.border,
+                      backgroundColor: theme.sportBackground,
+                      borderColor: key === 'to' && errors.scheduleTime ? theme.sportRed : theme.sportBorder,
                     },
-                  ]}
-                >
+                  ]}>
                   <View style={styles.flex}>
-                    <ThemedText
-                      type="small"
-                      themeColor="textSecondary"
-                    >
-                      {label}
-                    </ThemedText>
-
-                    <ThemedText type="smallBold">
-                      {formatTime(value)}
-                    </ThemedText>
+                    <Text style={[styles.eyebrow, { color: theme.sportTextSecondary }]}>{label}</Text>
+                    <Text style={[styles.time, { color: theme.sportText }]}>{formatTime(value)}</Text>
                   </View>
-
-                  <SymbolView
-                    name={ICONS.clock}
-                    size={18}
-                    tintColor={theme.textSecondary}
-                  />
-                </Pressable>
+                  <SymbolView name={Icons.clock} size={20} tintColor={theme.sportIcon} />
+                </PressScale>
               ))}
             </View>
+            <FieldError message={errors.scheduleDays ?? errors.scheduleTime} />
+          </Section>
 
-            <FieldError
-              message={errors.scheduleDays ?? errors.scheduleTime}
-            />
-          </Card>
-
-          {/* Home Branch */}
-          <Card icon={ICONS.branch} title="Home branch">
+          {/* Home branch */}
+          <Section step={4} icon={Icons.branch} title="Home branch">
             {branch && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Home branch ${shortBranchName(
-                  branch.name
-                )}, change`}
+              <PressScale
+                accessibilityLabel={`Home branch ${shortBranchName(branch.name)}, change`}
                 onPress={() => setSheet('branch')}
-                style={[
-                  styles.branchBox,
-                  {
-                    borderColor: theme.accent
-                  },
-                ]}
-              >
+                style={[styles.branchBox, { backgroundColor: theme.sportBackground, borderColor: theme.sportBorder }]}>
                 <BranchInfo branch={branch} />
-
-                <ThemedText
-                  type="smallBold"
-                  style={{
-                    color: theme.accentText
-                  }}
-                >
-                  Change
-                </ThemedText>
-              </Pressable>
+                <SymbolView name={Icons.next} size={22} tintColor={theme.sportText} />
+              </PressScale>
             )}
 
-            <View
-              style={[
-                styles.row,
-                styles.divider,
-                {
-                  borderColor: theme.border
-                },
-              ]}
-            >
+            <View style={[styles.row, styles.divider, { borderColor: theme.sportBorder }]}>
               <View style={styles.flex}>
-                <ThemedText type="smallBold">
-                  Show me in partner search
-                </ThemedText>
-
-                <ThemedText
-                  type="small"
-                  themeColor="textSecondary"
-                >
-                  Members at{' '}
-                  {branch
-                    ? shortBranchName(branch.name)
-                    : 'your branch'}{' '}
-                  can find you
-                </ThemedText>
+                <Text style={[styles.bodyBold, { color: theme.sportText }]}>Show me in partner search</Text>
+                <Text style={[styles.small, { color: theme.sportTextSecondary }]}>
+                  Members at {branch ? shortBranchName(branch.name) : 'your branch'} can find you
+                </Text>
               </View>
-
               <Switch
                 accessibilityLabel="Show me in partner search"
                 value={user.visibleInSearch}
                 onValueChange={setVisibleInSearch}
-                trackColor={{
-                  true: theme.primary,
-                  false: theme.border,
-                }}
-                thumbColor={theme.backgroundElement}
-                ios_backgroundColor={theme.border}
+                trackColor={{ true: theme.sportLime, false: theme.sportBorder }}
+                thumbColor="#FFFFFF"
+                ios_backgroundColor={theme.sportBorder}
+                // Web ignores thumbColor when on and uses its own teal; this keeps the knob white.
+                {...{ activeThumbColor: '#FFFFFF' }}
               />
             </View>
-          </Card>
+          </Section>
 
           {/* Theme */}
-          <Card icon={ICONS.theme} title="Theme">
-            <SegmentedControl
+          <Section step={5} icon={Icons.theme} title="Theme">
+            <SportSegmented
               accessibilityLabel="Theme"
               options={APPEARANCE_MODES}
               value={data.appearance}
               onChange={setAppearance}
             />
-          </Card>
+          </Section>
 
-          {/* General Error */}
           {error && (
-            <ThemedText
-              type="small"
-              style={[
-                styles.center,
-                {
-                  color: theme.danger
-                },
-              ]}
-              accessibilityRole="alert"
-            >
+            <Text style={[styles.body, styles.center, { color: theme.sportRed }]} accessibilityRole="alert">
               {error}
-            </ThemedText>
+            </Text>
           )}
 
           {/* Log Out */}
@@ -521,73 +324,55 @@ export default function ProfileScreen() {
         </View>
       </ScrollView>
 
-      {/* Save / Discard Bar */}
+      {/* Save / Discard bar: slides up in place of the nav bar while there are changes. */}
       {showSaveBar && (
-        <View
+        <Animated.View
+          entering={FadeInDown.duration(220)}
           style={[
             styles.saveBar,
-            {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.border,
-              paddingBottom: insets.bottom + Spacing.three,
-            },
-          ]}
-        >
+            { backgroundColor: theme.sportNav, borderColor: theme.sportBorder, paddingBottom: insets.bottom + 16 },
+          ]}>
           {data.dirty ? (
             <>
-              <ThemedText
-                type="small"
-                themeColor="textSecondary"
-                style={styles.flex}
-              >
-                Unsaved changes
-              </ThemedText>
-
-              <Button
-                variant="secondary"
-                title="Discard"
+              <View style={[styles.row, styles.flex]}>
+                <View style={[styles.unsavedDot, { backgroundColor: theme.sportRed }]} />
+                <Text style={[styles.bodyBold, { color: theme.sportText }]}>Unsaved changes</Text>
+              </View>
+              <PressScale
+                accessibilityLabel="Discard changes"
                 onPress={discard}
-              />
-
-              <Button
-                title={data.saving ? 'Saving…' : 'Save profile'}
+                style={[styles.barButton, styles.barOutline, { borderColor: theme.sportBorder }]}>
+                <Text style={[styles.barButtonText, { color: theme.sportText }]}>Discard</Text>
+              </PressScale>
+              <PressScale
+                accessibilityLabel="Save profile"
                 onPress={save}
                 disabled={data.saving}
-              />
+                style={[styles.barButton, { backgroundColor: theme.sportLime }, data.saving && styles.busy]}>
+                <Text style={[styles.barButtonText, { color: theme.sportOnLime }]}>{data.saving ? 'Saving…' : 'Save'}</Text>
+              </PressScale>
             </>
           ) : (
-            <View
-              style={styles.savedRow}
-              accessibilityRole="alert"
-            >
-              <SymbolView
-                name={ICONS.saved}
-                size={18}
-                tintColor={theme.text}
-              />
-
-              <ThemedText type="smallBold">
-                Profile saved
-              </ThemedText>
+            <View style={[styles.row, styles.savedRow]} accessibilityRole="alert">
+              <View style={[styles.checkBadge, { backgroundColor: theme.sportLime }]}>
+                <SymbolView name={Icons.check} size={16} tintColor={theme.sportOnLime} />
+              </View>
+              <Text style={[styles.barButtonText, { color: theme.sportText }]}>Profile saved</Text>
             </View>
           )}
-        </View>
+        </Animated.View>
       )}
 
-      {/* Choose Home Branch */}
-      <BottomSheet
-        visible={sheet === 'branch'}
-        title="Choose your home branch"
-        onClose={() => setSheet(null)}
-      >
+      {/* Choose home branch */}
+      <BottomSheet sport visible={sheet === 'branch'} title="Choose your home branch" onClose={() => setSheet(null)}>
         {data.branches.map((b) => {
           const selected = b.id === user.homeBranchId;
-
           return (
-            <Pressable
+            <PressScale
               key={b.id}
               accessibilityRole="radio"
-              aria-checked={selected}
+              accessibilityState={{ checked: selected }}
+              accessibilityLabel={shortBranchName(b.name)}
               onPress={() => {
                 setHomeBranch(b.id);
                 setSheet(null);
@@ -595,59 +380,46 @@ export default function ProfileScreen() {
               style={[
                 styles.branchBox,
                 {
-                  borderColor: selected
-                    ? theme.accent
-                    : theme.border,
+                  backgroundColor: theme.sportBackground,
+                  borderColor: selected ? theme.sportLime : theme.sportBorder,
                   borderWidth: selected ? 2 : 1,
                 },
-              ]}
-            >
+              ]}>
               <BranchInfo branch={b} />
-            </Pressable>
+              {selected && (
+                <View style={[styles.checkBadge, { backgroundColor: theme.sportLime }]}>
+                  <SymbolView name={Icons.check} size={16} tintColor={theme.sportOnLime} />
+                </View>
+              )}
+            </PressScale>
           );
         })}
       </BottomSheet>
 
-      {/* Time Picker */}
+      {/* Time picker */}
       <BottomSheet
+        sport
         visible={pickingTime}
-        title={
-          sheet === 'from'
-            ? 'Start time'
-            : `End time · after ${formatTime(user.scheduleFrom)}`
-        }
+        title={sheet === 'from' ? 'Start time' : `End time · after ${formatTime(user.scheduleFrom)}`}
         onClose={() => setSheet(null)}
-        scrollRef={timeScroll}
-      >
+        scrollRef={timeScroll}>
         <View key={sheet} style={styles.wrap}>
           {SCHEDULE_SLOTS.map((slot) => (
-            <Chip
+            <SportChip
               key={slot}
-              tone="primary"
               label={formatTime(slot)}
               selected={slot === selectedSlot}
               disabled={!slotEnabled(slot)}
               onLayout={
                 slot === scrollTarget
                   ? (e) =>
-                    timeScroll.current?.scrollTo({
-                      y: Math.max(
-                        0,
-                        e.nativeEvent.layout.y - Spacing.five
-                      ),
-                      animated: false,
-                    })
+                    timeScroll.current?.scrollTo({ y: Math.max(0, e.nativeEvent.layout.y - 32), animated: false })
                   : undefined
               }
               onPress={() => {
                 if (sheet === 'from') {
                   setScheduleFrom(slot);
-
-                  setSheet(
-                    isLaterTime(user.scheduleTo, slot)
-                      ? null
-                      : 'to'
-                  );
+                  setSheet(isLaterTime(user.scheduleTo, slot) ? null : 'to');
                 } else {
                   setScheduleTo(slot);
                   setSheet(null);
@@ -658,358 +430,150 @@ export default function ProfileScreen() {
           ))}
         </View>
       </BottomSheet>
-    </ThemedView>
-  );
-}
-
-// Shared profile card
-function Card({
-  icon,
-  title,
-  children,
-}: {
-  icon: IconName;
-  title: string;
-  children: ReactNode;
-}) {
-  const theme = useTheme();
-
-  return (
-    <View
-      style={[
-        styles.card,
-        {
-          backgroundColor: theme.backgroundElement,
-          borderColor: theme.border,
-        },
-      ]}
-    >
-      <View style={styles.row}>
-        <View
-          style={[
-            styles.cardIcon,
-            {
-              backgroundColor: theme.accentSoft
-            },
-          ]}
-        >
-          <SymbolView
-            name={icon}
-            size={18}
-            tintColor={theme.accent}
-          />
-        </View>
-
-        <ThemedText
-          type="smallBold"
-          style={styles.cardTitle}
-        >
-          {title}
-        </ThemedText>
-      </View>
-
-      {children}
     </View>
   );
 }
 
-// Shared branch information using the same availability
-// calculation as the Branch Selection screen.
+// Profile card: lime icon badge, condensed title, then its fields.
+function Section({ step, icon, title, children }: { step: number; icon: IconName; title: string; children: ReactNode }) {
+  const theme = useTheme();
+  return (
+    <Animated.View
+      entering={enter(step)}
+      style={[styles.card, { backgroundColor: theme.sportSurface, borderColor: theme.sportBorder }]}>
+      <View style={styles.row}>
+        <View style={[styles.cardIcon, { backgroundColor: theme.sportLime }]}>
+          <SymbolView name={icon} size={20} tintColor={theme.sportOnLime} />
+        </View>
+        <Text style={[styles.cardTitle, { color: theme.sportText }]}>{title}</Text>
+      </View>
+      {children}
+    </Animated.View>
+  );
+}
+
+// Branch photo, name, address, hours and an Open/Closed badge (same rule as Branch Selection).
 function BranchInfo({ branch }: { branch: Branch }) {
   const theme = useTheme();
-
-  const open = isBranchOpen(
-    branch.openingTime,
-    branch.closingTime,
-    new Date()
-  );
-
+  const open = isBranchOpen(branch.openingTime, branch.closingTime, new Date());
   return (
-    <View style={styles.flex}>
-      <ThemedText type="smallBold">
-        {shortBranchName(branch.name)}
-      </ThemedText>
-
-      <ThemedText
-        type="small"
-        themeColor="textSecondary"
-      >
-        {branch.address}
-      </ThemedText>
-
-      <View style={styles.hoursRow}>
-        <SymbolView
-          name={ICONS.clock}
-          size={14}
-          tintColor={theme.textSecondary}
-        />
-
-        <ThemedText
-          type="small"
-          themeColor="textSecondary"
-        >
-          {formatTime(branch.openingTime)} –{' '}
-          {formatTime(branch.closingTime)}
-        </ThemedText>
-
-        <ThemedText
-          type="smallBold"
-          style={{
-            color: open
-              ? theme.success
-              : theme.danger,
-          }}
-        >
-          {open ? 'Open' : 'Closed'}
-        </ThemedText>
+    <View style={[styles.row, styles.flex, styles.branchInfo]}>
+      {branch.image && <RNImage source={branch.image} style={styles.branchImage} resizeMode="cover" />}
+      <View style={styles.flex}>
+        <Text style={[styles.branchName, { color: theme.sportText }]}>{shortBranchName(branch.name)}</Text>
+        <Text style={[styles.small, { color: theme.sportTextSecondary }]} numberOfLines={1}>
+          {branch.address}
+        </Text>
+        <View style={styles.hoursRow}>
+          <Text style={[styles.small, { color: theme.sportTextSecondary }]}>
+            {formatTime(branch.openingTime)} – {formatTime(branch.closingTime)}
+          </Text>
+          <View style={[styles.status, { backgroundColor: open ? theme.sportLime : theme.sportRed }]}>
+            <Text style={[styles.statusText, { color: open ? theme.sportOnLime : '#131313' }]}>
+              {open ? 'Open' : 'Closed'}
+            </Text>
+          </View>
+        </View>
       </View>
     </View>
   );
 }
 
-// Field label
-function FieldLabel({
-  children,
-}: {
-  children: string;
-}) {
-  return (
-    <ThemedText
-      type="small"
-      themeColor="textSecondary"
-    >
-      {children}
-    </ThemedText>
-  );
+// Small uppercase label above a field.
+function Eyebrow({ children }: { children: string }) {
+  const theme = useTheme();
+  return <Text style={[styles.eyebrow, { color: theme.sportTextSecondary }]}>{children}</Text>;
 }
 
-// Validation error
-function FieldError({
-  message,
-}: {
-  message?: string;
-}) {
+// Validation message under a field.
+function FieldError({ message }: { message?: string }) {
   const theme = useTheme();
-
-  if (!message) {
-    return null;
-  }
-
+  if (!message) return null;
   return (
-    <ThemedText
-      type="small"
-      style={{
-        color: theme.danger
-      }}
-      accessibilityRole="alert"
-    >
-      {message}
-    </ThemedText>
+    <View style={styles.row} accessibilityRole="alert">
+      <SymbolView name={Icons.warning} size={16} tintColor={theme.sportRed} />
+      <Text style={[styles.small, styles.flex, { color: theme.sportRed }]}>{message}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1 },
+  centered: { alignItems: 'center', justifyContent: 'center' },
+  flex: { flex: 1 },
+  center: { textAlign: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  inner: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 20 },
+  content: { gap: 16, marginTop: 24 },
 
-  centered: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  platesFrame: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden', opacity: 0.45 },
+  plates: { position: 'absolute', right: -90 },
+  brand: { fontFamily: SportFonts.headingBold, fontSize: 20, letterSpacing: 1.5 },
+  brandBar: { width: 34, height: 4, borderRadius: 2, marginTop: 2 },
 
-  scroll: {
-    paddingBottom: Spacing.five,
-  },
-
-  flex: {
-    flex: 1,
-  },
-
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-
-  wrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
-  },
-
-  center: {
-    textAlign: 'center',
-  },
-
-  avatar: {
-    width: AVATAR_SIZE,
-    height: AVATAR_SIZE,
-    borderRadius: AVATAR_SIZE / 2,
-    borderWidth: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  avatarImage: {
-    width: AVATAR_SIZE - 6,
-    height: AVATAR_SIZE - 6,
-    borderRadius: AVATAR_SIZE / 2,
-  },
-
+  athlete: { flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: 24 },
+  avatarRing: { width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_SIZE / 2, borderWidth: 3, padding: 4 },
+  avatar: { flex: 1, borderRadius: AVATAR_SIZE / 2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatarImage: { width: '100%', height: '100%' },
+  avatarInitials: { fontFamily: SportFonts.headingBold, fontSize: 34 },
   cameraBadge: {
     position: 'absolute',
     right: -4,
     bottom: -4,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 3,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  name: { fontFamily: SportFonts.headingBold, fontSize: 30, lineHeight: 36, letterSpacing: 0.5 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 5, paddingHorizontal: 12, borderRadius: 999 },
+  pillOutline: { borderWidth: 1.5, paddingVertical: 3.5 },
+  pillText: { fontFamily: SportFonts.bodyBold, fontSize: 15 },
 
-  name: {
-    fontSize: 22,
-    lineHeight: 30,
-    marginTop: Spacing.three,
-  },
+  body: { fontFamily: SportFonts.body, fontSize: 17, lineHeight: 22 },
+  bodyBold: { fontFamily: SportFonts.bodyBold, fontSize: 17, lineHeight: 22 },
+  small: { fontFamily: SportFonts.body, fontSize: 15, lineHeight: 19 },
+  eyebrow: { fontFamily: SportFonts.bodyBold, fontSize: 13, letterSpacing: 1.2, textTransform: 'uppercase' },
 
-  pills: {
-    flexDirection: 'row',
-    gap: Spacing.two,
-    marginTop: Spacing.three,
-  },
+  stats: { flexDirection: 'row', borderWidth: 1, borderRadius: 18, paddingVertical: 16 },
+  stat: { flex: 1, alignItems: 'center', gap: 2, paddingHorizontal: 6 },
+  statValue: { fontFamily: SportFonts.heading, fontSize: 28, lineHeight: 34 },
+  statValueLong: { fontSize: 22 },
 
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.one,
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.three,
-    borderRadius: 999, // fully rounded pill
-  },
+  card: { borderWidth: 1, borderRadius: 20, padding: 18, gap: 14 },
+  cardIcon: { width: 38, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  cardTitle: { fontFamily: SportFonts.heading, fontSize: 24, lineHeight: 30 },
 
-  body: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    alignSelf: 'center',
-    paddingHorizontal: Spacing.three,
-    gap: Spacing.three,
-  },
+  days: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
+  dayCell: { flex: 1, maxWidth: 46 },
+  day: { width: '100%', aspectRatio: 1, minHeight: 0, paddingHorizontal: 0 },
+  timeBox: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 64, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14 },
+  time: { fontFamily: SportFonts.heading, fontSize: 22, lineHeight: 28 },
 
-  stats: {
-    flexDirection: 'row',
-    marginTop: -Spacing.five,
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-  },
+  branchBox: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 16, padding: 12 },
+  branchInfo: { gap: 12 },
+  branchImage: { width: 64, height: 64, borderRadius: 12 },
+  branchName: { fontFamily: SportFonts.heading, fontSize: 20, lineHeight: 25 },
+  hoursRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  status: { paddingHorizontal: 8, paddingVertical: 1, borderRadius: 999 },
+  statusText: { fontFamily: SportFonts.bodyBold, fontSize: 13 },
+  divider: { borderTopWidth: 1, paddingTop: 14 },
 
-  stat: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: Spacing.three,
-  },
+  logout: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 54, borderWidth: 1.5, borderRadius: 14 },
+  logoutText: { fontFamily: SportFonts.heading, fontSize: 19 },
 
-  statValue: {
-    fontSize: 18,
-    lineHeight: 26,
-  },
+  saveBar: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, paddingTop: 16, paddingHorizontal: 20 },
+  unsavedDot: { width: 10, height: 10, borderRadius: 5 },
+  barButton: { minHeight: 48, paddingHorizontal: 20, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  barOutline: { borderWidth: 1.5 },
+  barButtonText: { fontFamily: SportFonts.heading, fontSize: 18 },
+  busy: { opacity: 0.6 },
+  savedRow: { flex: 1, justifyContent: 'center', minHeight: 48 },
+  checkBadge: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
 
-  card: {
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    padding: Spacing.three,
-    gap: Spacing.three,
-  },
-
-  cardIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: Spacing.two,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  cardTitle: {
-    fontSize: 17,
-  },
-
-  days: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: Spacing.one,
-  },
-
-  day: {
-    flex: 1,
-    aspectRatio: 1,
-    maxWidth: 48,
-    borderRadius: 24,
-    paddingHorizontal: 0,
-    minWidth: 0,
-  },
-
-  timeBox: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 56,
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    paddingHorizontal: Spacing.three,
-  },
-
-  branchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    borderWidth: 2,
-    borderRadius: Spacing.three,
-    padding: Spacing.three,
-  },
-
-  hoursRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.one,
-    marginTop: Spacing.half,
-  },
-
-  divider: {
-    borderTopWidth: 1,
-    paddingTop: Spacing.three,
-  },
-
-  logout: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-  },
-
-  saveBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    borderTopWidth: 1,
-    paddingTop: Spacing.three,
-    paddingHorizontal: Spacing.three,
-  },
-
-  savedRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
-  },
-
-  slot: {
-    width: '30%',
-    paddingHorizontal: 0,
-  },
+  slot: { width: '31%', paddingHorizontal: 0 },
 });

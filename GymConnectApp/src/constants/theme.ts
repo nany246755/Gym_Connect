@@ -99,6 +99,40 @@ export const Colors = {
 
     // "Available soon" tile on the dashboard
     soonSoft: '#FFF1D6',
+
+    // ========================================
+    // SPORT PALETTE (#131313 · #A3C0BE · #DBFE01 · #FF2301)
+    // Used by the redesigned member pages and nav bar only.
+    // ========================================
+
+    sportBackground: '#F4F2EE',
+    sportSurface: '#FFFFFF',
+    sportBorder: '#E2DED7',
+    sportText: '#131313',
+    sportTextSecondary: '#3F3F3F',
+    sportLime: '#DBFE01',
+    sportOnLime: '#131313',
+    sportRed: '#FF2301',
+    sportTeal: '#A3C0BE',
+    sportIcon: '#131313', // outline icons on cards
+    sportBrand: '#131313', // the "GYM CONNECT" wordmark
+    sportCheckInBackground: '#E3EEEC',
+    sportAvailableBackground: '#F3F9D6',
+    sportAvailableBorder: '#DCEB9C',
+    sportOccupiedBackground: '#FFE5DD',
+    sportOccupiedBorder: '#FFC4B3',
+    sportSoonBackground: '#DFEDEB',
+    sportSoonBorder: '#B5D0CD',
+    sportSoonIcon: '#4F8A85',
+    sportMaintenanceBackground: '#ECEAE6',
+    sportMaintenanceBorder: '#D4D0C9',
+    sportMaintenanceIcon: '#6E6E6E',
+    sportPlate: '#8F918F', // weight plate metal
+    sportPlateShade: '#5E605F',
+    sportStripe: '#A3C0BE', // diagonal lines behind the plates
+    sportNav: '#FFFFFF',
+    sportNavText: '#131313',
+    sportNavActiveText: '#131313',
   },
 
   dark: {
@@ -185,6 +219,40 @@ export const Colors = {
 
     // "Available soon" tile on the dashboard: a dark yellow, like successSoft and dangerSoft
     soonSoft: '#4A3A1A',
+
+    // ========================================
+    // SPORT PALETTE (#131313 · #A3C0BE · #DBFE01 · #FF2301)
+    // Used by the redesigned member pages and nav bar only.
+    // ========================================
+
+    sportBackground: '#131313',
+    sportSurface: '#1C1C1C',
+    sportBorder: '#2E2E2E',
+    sportText: '#FFFFFF',
+    sportTextSecondary: '#D2D6D5',
+    sportLime: '#DBFE01',
+    sportOnLime: '#131313',
+    sportRed: '#FF2301',
+    sportTeal: '#A3C0BE',
+    sportIcon: '#DBFE01',
+    sportBrand: '#DBFE01',
+    sportCheckInBackground: '#1A2322',
+    sportAvailableBackground: '#22260F',
+    sportAvailableBorder: '#353B19',
+    sportOccupiedBackground: '#2B1712',
+    sportOccupiedBorder: '#4A2219',
+    sportSoonBackground: '#18211F',
+    sportSoonBorder: '#2A3836',
+    sportSoonIcon: '#A3C0BE',
+    sportMaintenanceBackground: '#1E1E1E',
+    sportMaintenanceBorder: '#343434',
+    sportMaintenanceIcon: '#8C8C8C',
+    sportPlate: '#6B6D6B',
+    sportPlateShade: '#2B2C2B',
+    sportStripe: '#262626',
+    sportNav: '#161616',
+    sportNavText: '#FFFFFF',
+    sportNavActiveText: '#DBFE01',
   },
 } as const;
 
@@ -226,6 +294,15 @@ export const Fonts = Platform.select({
     mono: 'var(--font-mono)',
   },
 });
+
+// Condensed gym fonts for the redesigned pages, loaded once in src/app/_layout.tsx.
+// Until they load, text falls back to the system font.
+export const SportFonts = {
+  heading: 'Oswald_600SemiBold',
+  headingBold: 'Oswald_700Bold',
+  body: 'BarlowCondensed_500Medium',
+  bodyBold: 'BarlowCondensed_600SemiBold',
+} as const;
 
 // ========================================
 // SPACING
