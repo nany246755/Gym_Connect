@@ -27,7 +27,7 @@ export default function EquipmentInventoryScreen() {
   const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState<'branch' | Equipment | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
-  const { data, loading, error, setBranch, setStatus, setQuery, reset, remove } = useEquipmentInventory();
+  const { data, loading, error, setBranch, setStatus, setQuery, reset, remove, logout, resolveReport } = useEquipmentInventory();
 
   // Word + colour for every status (never colour alone).
   const statusColor: Record<EquipmentStatus, { fg: string; bg: string }> = {
@@ -66,6 +66,7 @@ export default function EquipmentInventoryScreen() {
             }}>
               GYM CONNECT / ADMIN
             </ThemedText>
+            <Pressable onPress={logout}><ThemedText style={{color:theme.heroText}}>Sign out</ThemedText></Pressable>
           </View>
           <View style={[styles.row, styles.titleRow]}>
             <ThemedText type="subtitle" style={[styles.flex, {
@@ -131,6 +132,14 @@ export default function EquipmentInventoryScreen() {
           </View>
         </View>
 
+        {data.reports.length>0&&<View style={{gap:8,marginVertical:12}}>
+          <ThemedText type="smallBold">Pending equipment observations</ThemedText>
+          {data.reports.map(report=><View key={report.id} style={{gap:6,padding:8,backgroundColor:theme.backgroundElement,borderRadius:8}}>
+            <ThemedText>{report.equipmentId} · {report.reportedStatus}</ThemedText>
+            <ThemedText type="small">{report.note||'No note provided.'}</ThemedText>
+            <Button title="Mark reviewed" variant="secondary" onPress={()=>void resolveReport(report.id)} />
+          </View>)}
+        </View>}
         <View
           style={[
             styles.search,

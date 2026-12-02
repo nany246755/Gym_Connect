@@ -38,14 +38,15 @@ export function useCreateSpotRequestViewModel() {
   const [weight, setWeight] = useState('');
   const [selector, setSelector] = useState<'exercise' | 'location' | null>(null);
 
-  const submitRequest = (): SubmitResult => {
+  const submitRequest = async (): Promise<SubmitResult> => {
     if (!attendanceReady) return { type: 'not-ready' };
     if (!canRequestSpot) return { type: 'check-in' };
 
     const validation = validateSpotRequest(exercise, location, weight);
     if (!validation.valid) return { type: 'error', title: validation.title, message: validation.message };
 
-    const created = createRequest(exercise, location, validation.weightKg);
+    let created: boolean;
+    try { created = await createRequest(exercise, location, validation.weightKg); } catch { return {type:'error',title:'Connection error',message:'Could not create spotting request. Try again.'}; }
     if (!created) {
       return { type: 'error', title: 'Active request', message: 'You already have an active spotting request.' };
     }

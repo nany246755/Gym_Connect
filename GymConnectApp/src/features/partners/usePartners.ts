@@ -1,13 +1,13 @@
 import { calculateCompatibility } from '@/logic/partner-matching';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert } from 'react-native';
 
 import { useBranch } from '@/context/BranchContext';
 import { getBranchName } from '@/services/branch-service';
 import { useSavedProfile } from '@/hooks/use-saved-profile';
 import { toPartnerMember } from '@/logic/partner-profile';
-import { useSessionStore } from '@/hooks/use-session-store';
-import { partnerConnections, listPartnerMembers } from '@/services/partner-service';
+import { watchConnections, watchPartnerMembers, getPartnerMember, requestConnection, acceptConnection, removeConnection } from '@/services/partner-service';
 
 import type {
   GymMember,
@@ -35,16 +35,22 @@ export function usePartners() {
   const [filters, setFilters] =
     useState<PartnerFilters>(DEFAULT_FILTERS);
 
-  const [connections, setConnections] = useSessionStore(partnerConnections);
+  const [connections, setConnections] = useState<PartnerConnection[]>([]);
+  const [members, setMembers] = useState<GymMember[]>([]);
+  const [connectedProfiles,setConnectedProfiles] = useState<GymMember[]>([]);
+  const fail=()=>Alert.alert('Partners','Could not load or update workout partners.');
+  useEffect(()=>watchConnections(setConnections,fail),[CURRENT_MEMBER_ID]);
+  useEffect(()=>watchPartnerMembers(CURRENT_BRANCH_ID,setMembers,fail),[CURRENT_BRANCH_ID]);
+  useEffect(()=>{let active=true;const ids=[...new Set(connections.flatMap(c=>[c.senderId,c.receiverId]))].filter(id=>id!==CURRENT_MEMBER_ID);void Promise.all(ids.map(id=>getPartnerMember(id).catch(()=>undefined))).then(items=>{if(active)setConnectedProfiles(items.filter((m):m is GymMember=>!!m));});return()=>{active=false;};},[connections,CURRENT_MEMBER_ID]);
 
   // Discover members at the correct branch.
   const discoverableMembers = useMemo(() => {
-    return listPartnerMembers().filter(member =>
+    return members.filter(member =>
       member.id !== CURRENT_MEMBER_ID &&
       member.branchId === CURRENT_BRANCH_ID &&
       member.discoverable
     );
-  }, [CURRENT_MEMBER_ID, CURRENT_BRANCH_ID]);
+  }, [CURRENT_MEMBER_ID, CURRENT_BRANCH_ID, members]);
 
   // Apply filters and sort by compatibility.
   const matchedMembers = useMemo<MemberMatch[]>(() => {
@@ -119,7 +125,7 @@ export function usePartners() {
       return currentMember;
     }
 
-    return listPartnerMembers().find(member => member.id === memberId);
+    return [...members,...connectedProfiles].find(member => member.id === memberId);
   }
 
   // Find the connection between AJ and another member.
@@ -136,7 +142,7 @@ export function usePartners() {
     );
   }
 
-  function sendRequest(memberId: string): boolean {
+  async function sendRequest(memberId: string): Promise<boolean> {
     const member = getMember(memberId);
 
     if (
@@ -149,77 +155,12 @@ export function usePartners() {
       return false;
     }
 
-    const now = Date.now();
-
-    const newConnection: PartnerConnection = {
-      id: `connection-${now}-${Math.random()}`,
-      senderId: CURRENT_MEMBER_ID,
-      receiverId: memberId,
-      status: 'pending',
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    setConnections(previous => [...previous, newConnection]);
-
-    return true;
+    try { return await requestConnection(memberId); } catch { fail(); return false; }
   }
-
-  function acceptRequest(connectionId: string) {
-    setConnections(previous =>
-      previous.map(connection =>
-        connection.id === connectionId &&
-          connection.receiverId === CURRENT_MEMBER_ID &&
-          connection.status === 'pending'
-          ? {
-            ...connection,
-            status: 'accepted',
-            updatedAt: Date.now(),
-          }
-          : connection
-      )
-    );
-  }
-
-  // Declined requests disappear from the active list.
-  function declineRequest(connectionId: string) {
-    setConnections(previous =>
-      previous.filter(connection =>
-        !(
-          connection.id === connectionId &&
-          connection.receiverId === CURRENT_MEMBER_ID &&
-          connection.status === 'pending'
-        )
-      )
-    );
-  }
-
-  function cancelRequest(connectionId: string) {
-    setConnections(previous =>
-      previous.filter(connection =>
-        !(
-          connection.id === connectionId &&
-          connection.senderId === CURRENT_MEMBER_ID &&
-          connection.status === 'pending'
-        )
-      )
-    );
-  }
-
-  function disconnectPartner(connectionId: string) {
-    setConnections(previous =>
-      previous.filter(connection =>
-        !(
-          connection.id === connectionId &&
-          connection.status === 'accepted' &&
-          (
-            connection.senderId === CURRENT_MEMBER_ID ||
-            connection.receiverId === CURRENT_MEMBER_ID
-          )
-        )
-      )
-    );
-  }
+  function acceptRequest(connectionId:string){void acceptConnection(connectionId).catch(fail);}
+  function declineRequest(connectionId:string){void removeConnection(connectionId).catch(fail);}
+  function cancelRequest(connectionId:string){void removeConnection(connectionId).catch(fail);}
+  function disconnectPartner(connectionId:string){void removeConnection(connectionId).catch(fail);}
 
   function resetFilters() {
     setFilters(DEFAULT_FILTERS);

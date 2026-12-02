@@ -1,13 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AppearanceMode } from '@/types/settings';
-
-// shortcut: UI phase has no storage, so the Light/Dark choice is kept in memory and goes back to
-// Default when the app is reopened.
-let appearance: AppearanceMode = 'Default';
-
-export async function loadAppearance(): Promise<AppearanceMode> {
-  return appearance;
-}
-
-export async function saveAppearance(mode: AppearanceMode): Promise<void> {
-  appearance = mode;
-}
+export async function loadAppearance():Promise<AppearanceMode>{const value=await AsyncStorage.getItem('gym:appearance');return value==='Light'||value==='Dark'?value:'Default';}
+export async function saveAppearance(mode:AppearanceMode){await AsyncStorage.setItem('gym:appearance',mode);}

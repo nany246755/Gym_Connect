@@ -41,3 +41,12 @@ example
 # generated native folders
 /ios
 /android
+
+
+# Local environment configuration
+.env
+.env.local
+.env.*.local
+
+# Firebase private service account credentials
+*serviceAccountKey*.json

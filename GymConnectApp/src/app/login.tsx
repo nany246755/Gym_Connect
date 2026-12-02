@@ -24,19 +24,11 @@ const gymConnectLogo = require(
 );
 
 export default function LoginScreen() {
-  const { email, setEmail, password, setPassword, showPassword, setShowPassword, role, setRole, validate } = useLoginViewModel();
+  const { email, setEmail, password, setPassword, showPassword, setShowPassword, role, setRole, busy, submit } = useLoginViewModel();
 
-  // Temporary navigation-only demo.
-  // Firebase Authentication will replace this in Phase 2.
-  const handleLogin = () => {
-    const error = validate();
-    if (error) {
-      Alert.alert('Invalid sign-in details', error);
-      return;
-    }
-
-    // This does NOT authenticate a real account.
-    router.replace(role === 'admin' ? '/admin' : '/member/dashboard');
+  const handleLogin = async () => {
+    const error = await submit();
+    if (error) Alert.alert('Sign-in failed', error);
   };
 
   return (
@@ -191,16 +183,16 @@ export default function LoginScreen() {
             <Pressable
               style={styles.loginButton}
               onPress={handleLogin}
+              disabled={busy}
               accessibilityRole="button"
             >
               <Text style={styles.loginButtonText}>
-                Sign In as {role === 'admin' ? 'Admin' : 'Member'} (Demo)
+                {busy ? 'Signing in…' : 'Sign In'}
               </Text>
             </Pressable>
 
             <Text style={styles.demoNote}>
-              Demo login only. Real account authentication
-              will be connected in the next phase.
+              Your assigned account role determines your access.
             </Text>
           </View>
         </ScrollView>

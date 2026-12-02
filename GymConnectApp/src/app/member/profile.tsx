@@ -54,6 +54,7 @@ export default function ProfileScreen() {
   const timeScroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const {
+    logout,
     data,
     loading,
     error,
@@ -492,13 +493,7 @@ export default function ProfileScreen() {
           {/* Log Out */}
           <Pressable
             accessibilityRole="button"
-            // Sign-in is not yet implemented.
-            onPress={() =>
-              Alert.alert(
-                'Log out',
-                'Sign-in isn’t built yet, so there is nothing to log out of.'
-              )
-            }
+            onPress={() => Alert.alert('Log out', 'Sign out of Gym Connect?', [{text:'Cancel',style:'cancel'},{text:'Log out',onPress:logout}])}
             style={({ pressed }) => [
               styles.logout,
               {

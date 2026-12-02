@@ -1,6 +1,9 @@
+
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
+    "moduleResolution": "bundler",
+    "customConditions": ["react-native"],
     "strict": true,
     "paths": {
       "@/*": [
@@ -8,6 +11,9 @@
       ],
       "@/assets/*": [
         "./assets/*"
+      ],
+      "@firebase/auth": [
+        "./node_modules/@firebase/auth/dist/index.rn.d.ts"
       ]
     }
   },

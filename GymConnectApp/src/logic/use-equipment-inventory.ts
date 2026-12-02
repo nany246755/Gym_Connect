@@ -1,3 +1,5 @@
+import { listEquipmentReports, resolveEquipmentReport, type EquipmentStatusReport } from '@/services/equipment-report-service';
+import { logout } from '@/services/auth-service';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -9,6 +11,7 @@ import type { Equipment } from '@/types/equipment';
 
 // ViewModel for Admin Equipment Management — inventory (FR-10).
 export function useEquipmentInventory() {
+  const [reports,setReports]=useState<EquipmentStatusReport[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchId, setBranchId] = useState<string | null>(null);
   const [items, setItems] = useState<Equipment[]>([]);
@@ -39,7 +42,8 @@ export function useEquipmentInventory() {
   const reload = useCallback(async () => {
     if (!branchId) return;
     try {
-      setItems(await listEquipment(branchId));
+      const [inventory,observations]=await Promise.all([listEquipment(branchId),listEquipmentReports()]);
+      setItems(inventory);setReports(observations.filter(r=>r.branchId===branchId&&r.reviewStatus==='Pending'));
       setNow(new Date());
       setError(null);
     } catch {
@@ -67,6 +71,7 @@ export function useEquipmentInventory() {
 
   return {
     data: {
+      reports,
       branches,
       branch: branches.find((b) => b.id === branchId),
       items: filterEquipment(items, status, query, now),
@@ -78,6 +83,7 @@ export function useEquipmentInventory() {
     },
     loading,
     error,
+    logout: () => { void logout().catch(() => setError('Could not sign out.')); },
     setBranch: (id: string) => {
       setBranchId(id);
       setStatus('All');
@@ -85,6 +91,7 @@ export function useEquipmentInventory() {
     },
     setStatus,
     setQuery,
+    resolveReport: (id:string)=>run(()=>resolveEquipmentReport(id),'Could not resolve the report.'),
     reset: (item: Equipment) => run(() => saveEquipment(resetToAvailable(item)), 'Could not reset the status.'),
     remove: (item: Equipment) => run(() => removeEquipment(item.id), 'Could not remove the equipment.'),
   };

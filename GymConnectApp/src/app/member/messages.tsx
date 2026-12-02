@@ -65,7 +65,7 @@ function MessagesContent() {
     currentMemberId, search, setSearch, messageText, setMessageText,
     memberName, filteredConversations, selectedConversation, partnerId,
     canSend, chatMessages, getTotalUnreadCount,
-    openConversation, closeConversation, switchDemoMember, handleSendMessage,
+    openConversation, closeConversation, handleSendMessage,
   } = useMessagesViewModel();
   // Scrolling belongs to the View; conversation state and actions belong to its ViewModel.
   const chatListRef = useRef<FlatList<ChatMessage>>(null);
@@ -383,18 +383,7 @@ function MessagesContent() {
               </View>
             )}
 
-          {/* TEMPORARY TEST CONTROL */}
-
-          <Pressable
-            onPress={switchDemoMember}
-            style={styles.demoSwitch}
-            accessibilityRole="button"
-            accessibilityLabel="Switch demo member"
-          >
-            <Text style={styles.demoSwitchText}>
-              {firstName(memberName(currentMemberId)).toUpperCase()} ⇄
-            </Text>
-          </Pressable>
+          <Text style={styles.demoSwitchText}>{firstName(memberName(currentMemberId)).toUpperCase()}</Text>
         </View>
       </View>
 

@@ -1,13 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { requireUid } from '@/services/auth-service';
 import type { RestTimerState } from '@/types/rest-timer';
-
-// shortcut: UI phase has no storage, so the timer is kept in memory only. It survives leaving the
-// timer screen, and starts fresh when the app is reopened.
-let saved: RestTimerState | null = null;
-
-export async function loadRestTimer(): Promise<RestTimerState | null> {
-  return saved;
-}
-
-export async function saveRestTimer(state: RestTimerState): Promise<void> {
-  saved = state;
-}
+export async function loadRestTimer():Promise<RestTimerState|null>{const s=await AsyncStorage.getItem('gym:timer:'+requireUid());return s?JSON.parse(s):null;}
+export async function saveRestTimer(state:RestTimerState){await AsyncStorage.setItem('gym:timer:'+requireUid(),JSON.stringify(state));}

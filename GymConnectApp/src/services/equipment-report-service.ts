@@ -1,5 +1,8 @@
 
 
+import { collection, doc, getDocs, query, where, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { db } from '@/config/firebase';
+import { requireUid, readRole } from '@/services/auth-service';
 import { getEquipment } from '@/services/equipment-service';
 
 import type { EquipmentStatus } from '@/types/equipment';
@@ -25,7 +28,7 @@ export type EquipmentStatusReport = {
   reportedAt: string;
 
   // Reports await future Admin review.
-  reviewStatus: 'Pending';
+  reviewStatus: 'Pending' | 'Resolved';
 };
 
 // Input required when submitting a report.
@@ -36,21 +39,21 @@ export type SubmitEquipmentReportInput = {
 };
 
 // Reports share the inventory's session-only mock storage model.
-let reports: EquipmentStatusReport[] = [];
 
+
+export async function resolveEquipmentReport(id:string){await updateDoc(doc(db,'equipmentReports',id),{reviewStatus:'Resolved',reviewedBy:requireUid(),reviewedAt:serverTimestamp()});}
 export const MAX_EQUIPMENT_REPORT_NOTE_LENGTH = 250;
 
 // Load previously submitted reports.
 export async function listEquipmentReports(
   equipmentId?: string
 ): Promise<EquipmentStatusReport[]> {
-  if (!equipmentId) {
-    return [...reports];
-  }
-
-  return reports.filter(
-    (report) => report.equipmentId === equipmentId
-  );
+  const uid=requireUid();const role=await readRole(uid);
+  const c=collection(db,'equipmentReports');
+  const filters=role==='admin'?[]:[where('reportedBy','==',uid)];
+  if(equipmentId)filters.push(where('equipmentId','==',equipmentId));
+  const snapshots=await getDocs(query(c,...filters));
+  return snapshots.docs.map(s=>({...s.data(),id:s.id,reportedAt:s.data().reportedAt?.toDate().toISOString()??''} as EquipmentStatusReport));
 }
 
 // Submit a member's observation about equipment.
@@ -112,7 +115,7 @@ export async function submitEquipmentReport(
     reviewStatus: 'Pending',
   };
 
-  reports = [...reports, report];
+  await setDoc(doc(db,'equipmentReports',report.id),{...report,reportedBy:requireUid(),reportedAt:serverTimestamp()});
 
   return report;
 }
