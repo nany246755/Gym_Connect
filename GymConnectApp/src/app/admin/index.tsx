@@ -1,19 +1,19 @@
-
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomSheet } from '@/components/bottom-sheet';
-import { Button } from '@/components/button';
-import { Chip } from '@/components/chip';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Icons } from '@/constants/icons';
-import { MaxContentWidth, NoWebOutline, Spacing } from '@/constants/theme';
+import { PressScale } from '@/components/press-scale';
+import { SportButton } from '@/components/sport-button';
+import { SportChip } from '@/components/sport-chip';
+import { Icons, type IconName } from '@/constants/icons';
+import { MaxContentWidth, NoWebOutline, SportFonts } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { equipmentImage, isStuck, MUSCLE_LABEL, occupiedFor, STATUS_LABEL, type StatusFilter } from '@/logic/equipment';
 import { useEquipmentInventory } from '@/logic/use-equipment-inventory';
@@ -21,31 +21,47 @@ import { EQUIPMENT_STATUSES, type Equipment, type EquipmentStatus } from '@/type
 
 const FILTERS: StatusFilter[] = ['All', ...EQUIPMENT_STATUSES];
 
+// Sections slide up one after another when the screen opens.
+const enter = (step: number) => FadeInDown.duration(380).delay(step * 60);
+
 // Screen 9 — Admin Equipment Management: inventory (FR-10).
 export default function EquipmentInventoryScreen() {
   const theme = useTheme();
+  const scheme = useColorScheme();
   const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState<'branch' | Equipment | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
   const { data, loading, error, setBranch, setStatus, setQuery, reset, remove } = useEquipmentInventory();
 
-  // Word + colour for every status (never colour alone).
-  const statusColor: Record<EquipmentStatus, { fg: string; bg: string }> = {
+  // Word + icon + colour for every status (never colour alone).
+  const statusLook: Record<EquipmentStatus, { icon: IconName; badge: string; onBadge: string; bg: string; border: string }> = {
     Available: {
-      fg: theme.success,
-      bg: theme.successSoft
+      icon: Icons.check,
+      badge: theme.sportLime,
+      onBadge: theme.sportOnLime,
+      bg: theme.sportAvailableBackground,
+      border: theme.sportAvailableBorder,
     },
     Occupied: {
-      fg: theme.danger,
-      bg: theme.dangerSoft
+      icon: Icons.close,
+      badge: theme.sportRed,
+      onBadge: '#FFFFFF',
+      bg: theme.sportOccupiedBackground,
+      border: theme.sportOccupiedBorder,
     },
     AvailableSoon: {
-      fg: theme.accentText,
-      bg: theme.accentSoft
+      icon: Icons.clock,
+      badge: theme.sportSoonIcon,
+      onBadge: theme.sportBackground,
+      bg: theme.sportSoonBackground,
+      border: theme.sportSoonBorder,
     },
     Maintenance: {
-      fg: theme.textSecondary,
-      bg: theme.backgroundSelected
+      icon: Icons.warning,
+      badge: theme.sportMaintenanceIcon,
+      onBadge: theme.sportBackground,
+      bg: theme.sportMaintenanceBackground,
+      border: theme.sportMaintenanceBorder,
     },
   };
 
@@ -53,168 +69,142 @@ export default function EquipmentInventoryScreen() {
   const removing = sheet && sheet !== 'branch' ? sheet : null;
 
   const header = (
-    <>
-      <View style={[styles.hero, {
-        backgroundColor: theme.hero,
-        paddingTop: insets.top + Spacing.three
-      }]}>
-        <View style={styles.inner}>
-          <View style={styles.row}>
-            <SymbolView name={Icons.equipment} size={16} tintColor={theme.accent} />
-            <ThemedText type="smallBold" style={{
-              color: theme.heroText
-            }}>
-              GYM CONNECT / ADMIN
-            </ThemedText>
-          </View>
-          <View style={[styles.row, styles.titleRow]}>
-            <ThemedText type="subtitle" style={[styles.flex, {
-              color: theme.heroText
-            }]}>
-              Equipment
-            </ThemedText>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Branch ${branch?.name ?? ''}, change`}
-              onPress={() => setSheet('branch')}
-              style={[styles.branchPill, {
-                backgroundColor: theme.heroText
-              }]}>
-              <SymbolView name={Icons.branch} size={16} tintColor={theme.hero} />
-              <ThemedText type="smallBold" style={{
-                color: theme.hero
-              }}>
-                {branch?.name ?? '…'}
-              </ThemedText>
-              <SymbolView name={Icons.chevronDown} size={14} tintColor={theme.hero} />
-            </Pressable>
-          </View>
-        </View>
+    <View style={[styles.inner, styles.header, { paddingTop: insets.top + 20 }]}>
+      <View style={styles.row}>
+        <SymbolView name={Icons.equipment} size={18} tintColor={theme.sportBrand} />
+        <Text style={[styles.brand, { color: theme.sportBrand }]}>GYM CONNECT / ADMIN</Text>
       </View>
 
-      <View style={styles.inner}>
-        <View style={[styles.card, styles.overview, {
-          backgroundColor: theme.backgroundElement,
-          borderColor: theme.border
-        }]}>
-          <View style={[styles.row, styles.overviewHeader]}>
-            <ThemedText
-              type="small"
-              themeColor="textSecondary"
-              style={[styles.flex, styles.caps, styles.overviewHeading]}
-              numberOfLines={1}>
-              {branch?.name} overview
-            </ThemedText>
-            <ThemedText type="small" themeColor="textSecondary" style={styles.overviewCount} numberOfLines={1}>
-              {data.total} items
-            </ThemedText>
-          </View>
-          <View style={styles.statsRow}>
-            {EQUIPMENT_STATUSES.map((s) => (
-              <View key={s} style={styles.stat}>
-                <ThemedText type="subtitle" style={[styles.statValue, {
-                  color: theme.textSecondary
-                }]} numberOfLines={1}>
-                  {data.counts[s]}
-                </ThemedText>
-                <ThemedText
-                  type="small"
-                  themeColor="textSecondary"
-                  style={styles.statLabel}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.7}>
-                  {STATUS_LABEL[s]}
-                </ThemedText>
-              </View>
-            ))}
-          </View>
-        </View>
+      <Animated.View entering={enter(0)} style={styles.titleRow}>
+        <Text style={[styles.title, styles.flex, { color: theme.sportText }]}>Equipment</Text>
+        <PressScale
+          accessibilityLabel={`Branch ${branch?.name ?? ''}, change`}
+          onPress={() => setSheet('branch')}
+          style={[styles.branchPill, { borderColor: theme.sportTeal, backgroundColor: theme.sportSurface }]}>
+          <SymbolView name={Icons.branch} size={16} tintColor={theme.sportText} />
+          <Text style={[styles.bodyBold, { color: theme.sportText }]} numberOfLines={1}>
+            {branch?.name.replace(/ Branch$/, '') ?? '…'}
+          </Text>
+          <SymbolView name={Icons.chevronDown} size={16} tintColor={theme.sportText} />
+        </PressScale>
+      </Animated.View>
 
-        <View
-          style={[
-            styles.search,
-            {
-              backgroundColor: theme.backgroundElement,
-              borderColor: searchFocused ? theme.textSecondary : theme.border
-            },
-          ]}>
-          <SymbolView name={Icons.search} size={18} tintColor={theme.textSecondary} />
-          <TextInput
-            value={data.query}
-            onChangeText={setQuery}
-            placeholder="Search equipment or station"
-            placeholderTextColor={theme.textSecondary}
-            accessibilityLabel="Search equipment or station"
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
-            style={[styles.flex, styles.searchInput, NoWebOutline, {
-              color: theme.text
-            }]}
-          />
-        </View>
-
-        <ThemedText type="small" themeColor="textSecondary" style={styles.caps}>
-          Filter by status
-        </ThemedText>
-        <View style={styles.wrap} accessibilityRole="radiogroup" accessibilityLabel="Filter by status">
-          {FILTERS.map((f) => (
-            <Chip
-              key={f}
-              tone="primary"
-              check
-              label={f === 'All' ? 'All' : STATUS_LABEL[f]}
-              dot={f === 'All' ? undefined : statusColor[f].fg}
-              selected={data.status === f}
-              onPress={() => setStatus(f)}
-              style={styles.filterChip}
-            />
-          ))}
-        </View>
-
+      {/* Status board */}
+      <Animated.View entering={enter(1)} style={styles.section}>
         <View style={styles.row}>
-          <ThemedText type="smallBold" style={[styles.flex, styles.listTitle]}>
-            {data.status === 'All' ? 'All equipment' : STATUS_LABEL[data.status]}
-          </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            {data.items.length} items
-          </ThemedText>
+          <Text style={[styles.eyebrow, styles.flex, { color: theme.sportTextSecondary }]}>
+            {branch?.name} overview
+          </Text>
+          <Text style={[styles.eyebrow, { color: theme.sportTextSecondary }]}>{data.total} items</Text>
         </View>
-        {error && (
-          <ThemedText type="small" style={{
-            color: theme.danger
-          }} accessibilityRole="alert">
-            {error}
-          </ThemedText>
-        )}
+        <View style={styles.board}>
+          {EQUIPMENT_STATUSES.map((s) => {
+            const look = statusLook[s];
+            return (
+              <View
+                key={s}
+                style={[styles.tile, { backgroundColor: look.bg, borderColor: look.border }]}
+                accessibilityLabel={`${data.counts[s]} ${STATUS_LABEL[s]}`}>
+                <View style={styles.row}>
+                  <View style={[styles.badge, { backgroundColor: look.badge }]}>
+                    <SymbolView name={look.icon} size={15} tintColor={look.onBadge} />
+                  </View>
+                  <Text style={[styles.tileCount, { color: s === 'Occupied' ? theme.sportRed : theme.sportText }]}>
+                    {data.counts[s]}
+                  </Text>
+                </View>
+                <Text style={[styles.bodyBold, { color: theme.sportText }]} numberOfLines={1}>
+                  {STATUS_LABEL[s]}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      </Animated.View>
+
+      {/* Search */}
+      <Animated.View
+        entering={enter(2)}
+        style={[
+          styles.search,
+          { backgroundColor: theme.sportSurface, borderColor: searchFocused ? theme.sportLime : theme.sportBorder },
+        ]}>
+        <SymbolView name={Icons.search} size={20} tintColor={theme.sportIcon} />
+        <TextInput
+          value={data.query}
+          onChangeText={setQuery}
+          placeholder="Search equipment or station"
+          placeholderTextColor={theme.sportTextSecondary}
+          accessibilityLabel="Search equipment or station"
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
+          style={[styles.flex, styles.searchInput, NoWebOutline, { color: theme.sportText }]}
+        />
+      </Animated.View>
+
+      {/* Filters scroll sideways so every status stays one tap away. */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filters}
+        style={styles.filterScroll}
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Filter by status">
+        {FILTERS.map((f) => (
+          <SportChip
+            key={f}
+            label={f === 'All' ? 'All' : STATUS_LABEL[f]}
+            dot={f === 'All' ? undefined : statusLook[f].badge}
+            selected={data.status === f}
+            onPress={() => setStatus(f)}
+          />
+        ))}
+      </ScrollView>
+
+      <View style={styles.row}>
+        <Text style={[styles.sectionTitle, styles.flex, { color: theme.sportText }]}>
+          {data.status === 'All' ? 'All equipment' : STATUS_LABEL[data.status]}
+        </Text>
+        <Text style={[styles.small, { color: theme.sportTextSecondary }]}>{data.items.length} items</Text>
+        <PressScale
+          accessibilityLabel="Add equipment"
+          onPress={() => router.push({ pathname: '/admin/edit', params: { branchId: branch?.id } })}
+          style={[styles.addButton, { backgroundColor: theme.sportLime }]}>
+          <SymbolView name={Icons.add} size={20} tintColor={theme.sportOnLime} />
+          <Text style={[styles.addText, { color: theme.sportOnLime }]}>Add</Text>
+        </PressScale>
       </View>
-    </>
+      {error && (
+        <Text style={[styles.small, { color: theme.sportRed }]} accessibilityRole="alert">
+          {error}
+        </Text>
+      )}
+    </View>
   );
 
   if (loading) {
     return (
-      <ThemedView style={[styles.container, styles.centered]}>
-        <ActivityIndicator color={theme.accent} />
-      </ThemedView>
+      <View style={[styles.container, styles.centered, { backgroundColor: theme.sportBackground }]}>
+        <ActivityIndicator color={theme.sportLime} />
+      </View>
     );
   }
 
   return (
-    <ThemedView style={styles.container}>
-      <StatusBar style="light" />
+    <View style={[styles.container, { backgroundColor: theme.sportBackground }]}>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <FlatList
         data={data.items}
         keyExtractor={(e) => e.id}
         ListHeaderComponent={header}
-        contentContainerStyle={[styles.list, {
-          paddingBottom: insets.bottom + 96
-        }]}
+        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 32 }]}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
           <View style={[styles.inner, styles.empty]}>
-            <ThemedText themeColor="textSecondary">No equipment matches.</ThemedText>
-            <Button
-              variant="secondary"
+            <SymbolView name={Icons.search} size={34} tintColor={theme.sportTextSecondary} />
+            <Text style={[styles.cardTitle, { color: theme.sportText }]}>No equipment matches</Text>
+            <SportButton
+              variant="outline"
               title="Clear filters"
               onPress={() => {
                 setStatus('All');
@@ -225,98 +215,68 @@ export default function EquipmentInventoryScreen() {
         }
         renderItem={({ item }) => {
           const stuck = isStuck(item, data.now);
-          const color = statusColor[item.status];
+          const look = statusLook[item.status];
           const image = equipmentImage(item);
           return (
             <View style={styles.inner}>
               <View
                 style={[
                   styles.card,
-                  styles.itemCard,
-                  {
-                    backgroundColor: theme.backgroundElement,
-                    borderColor: stuck ? theme.accent : theme.border
-                  },
+                  { backgroundColor: theme.sportSurface, borderColor: stuck ? theme.sportRed : theme.sportBorder },
+                  stuck && styles.cardStuck,
                 ]}>
                 <View style={[styles.row, styles.itemTop]}>
-                  <View style={[styles.thumb, {
-                    backgroundColor: theme.accentSoft
-                  }]}>
+                  <View style={[styles.thumb, { backgroundColor: theme.sportBackground }]}>
                     {image ? (
                       <Image source={image} style={styles.thumbImage} contentFit="cover" />
                     ) : (
-                      <SymbolView name={Icons.equipment} size={22} tintColor={theme.accent} />
+                      <SymbolView name={Icons.equipment} size={26} tintColor={theme.sportIcon} />
                     )}
                   </View>
                   <View style={styles.flex}>
-                    <ThemedText type="smallBold" style={styles.itemName}>
-                      {item.name}
-                    </ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
+                    <Text style={[styles.cardTitle, { color: theme.sportText }]}>{item.name}</Text>
+                    <Text style={[styles.small, { color: theme.sportTextSecondary }]}>
                       {item.zone} zone · {item.station}
-                    </ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
+                    </Text>
+                    <Text style={[styles.eyebrow, styles.muscle, { color: theme.sportTextSecondary }]}>
                       {MUSCLE_LABEL[item.muscleGroup]}
-                    </ThemedText>
+                    </Text>
                   </View>
-                  <View style={[styles.statusPill, {
-                    backgroundColor: color.bg
-                  }]}>
-                    <View style={[styles.dot, {
-                      backgroundColor: color.fg
-                    }]} />
-                    <ThemedText type="small" style={{
-                      color: color.fg
-                    }}>
-                      {STATUS_LABEL[item.status]}
-                    </ThemedText>
+                  <View style={[styles.statusPill, { backgroundColor: look.bg, borderColor: look.border }]}>
+                    <View style={[styles.dot, { backgroundColor: look.badge }]} />
+                    <Text style={[styles.statusText, { color: theme.sportText }]}>{STATUS_LABEL[item.status]}</Text>
                   </View>
                 </View>
 
                 {stuck && (
                   <>
-                    <View style={styles.row}>
-                      <SymbolView name={Icons.warning} size={16} tintColor={theme.accentText} />
-                      <ThemedText type="small" style={{
-                        color: theme.accentText
-                      }}>
-                        Occupied for {occupiedFor(item, data.now)} · Check station
-                      </ThemedText>
+                    <View style={[styles.warning, { backgroundColor: theme.sportOccupiedBackground }]}>
+                      <SymbolView name={Icons.warning} size={18} tintColor={theme.sportRed} />
+                      <Text style={[styles.bodyBold, styles.flex, { color: theme.sportText }]}>
+                        Occupied for {occupiedFor(item, data.now)} · check the station
+                      </Text>
                     </View>
-                    <Button icon={Icons.reset} title="Reset to Available" onPress={() => reset(item)} />
+                    <SportButton icon={Icons.reset} title="Reset to Available" onPress={() => reset(item)} />
                   </>
                 )}
 
-                <View style={[styles.row, styles.actions, {
-                  borderColor: theme.border
-                }]}>
+                <View style={[styles.row, styles.actions, { borderColor: theme.sportBorder }]}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Edit ${item.name}`}
-                    onPress={() => router.push({
-                      pathname: '/admin/edit',
-                      params: {
-                        id: item.id
-                      }
-                    })}
-                    style={styles.action}>
-                    <SymbolView name={Icons.edit} size={16} tintColor={theme.text} />
-                    <ThemedText type="smallBold">Edit</ThemedText>
+                    onPress={() => router.push({ pathname: '/admin/edit', params: { id: item.id } })}
+                    style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
+                    <SymbolView name={Icons.edit} size={18} tintColor={theme.sportText} />
+                    <Text style={[styles.bodyBold, { color: theme.sportText }]}>Edit</Text>
                   </Pressable>
-                  <View style={[styles.actionDivider, {
-                    backgroundColor: theme.border
-                  }]} />
+                  <View style={[styles.actionDivider, { backgroundColor: theme.sportBorder }]} />
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Remove ${item.name}`}
                     onPress={() => setSheet(item)}
-                    style={styles.action}>
-                    <SymbolView name={Icons.remove} size={16} tintColor={theme.danger} />
-                    <ThemedText type="smallBold" style={{
-                      color: theme.danger
-                    }}>
-                      Remove
-                    </ThemedText>
+                    style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
+                    <SymbolView name={Icons.remove} size={18} tintColor={theme.sportRed} />
+                    <Text style={[styles.bodyBold, { color: theme.sportRed }]}>Remove</Text>
                   </Pressable>
                 </View>
               </View>
@@ -325,37 +285,11 @@ export default function EquipmentInventoryScreen() {
         }}
       />
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Add equipment"
-        onPress={() => router.push({
-          pathname: '/admin/edit',
-          params: {
-            branchId: branch?.id
-          }
-        })}
-        style={({ pressed }) => [
-          styles.fab,
-          {
-            backgroundColor: theme.primary,
-            bottom: insets.bottom + Spacing.four,
-            opacity: pressed ? 0.85 : 1
-          },
-        ]}>
-        {/* Marigold plus on Midnight; in dark mode the button itself is Marigold, so match the label. */}
-        <SymbolView name={Icons.add} size={20} tintColor={theme.primary === theme.accent ? theme.onPrimary : theme.accent} />
-        <ThemedText type="smallBold" style={{
-          color: theme.onPrimary
-        }}>
-          Add equipment
-        </ThemedText>
-      </Pressable>
 
-      <BottomSheet visible={sheet === 'branch'} title="Choose a branch" onClose={() => setSheet(null)}>
+      <BottomSheet sport visible={sheet === 'branch'} title="Choose a branch" onClose={() => setSheet(null)}>
         {data.branches.map((b) => (
-          <Chip
+          <SportChip
             key={b.id}
-            tone="primary"
             check
             label={b.name}
             selected={b.id === branch?.id}
@@ -368,245 +302,109 @@ export default function EquipmentInventoryScreen() {
         ))}
       </BottomSheet>
 
-      <BottomSheet visible={!!removing} onClose={() => setSheet(null)}>
+      <BottomSheet sport visible={!!removing} onClose={() => setSheet(null)}>
         {removing && (
           <View style={styles.removeSheet}>
             <View style={styles.row}>
-              <View style={[styles.removeIcon, {
-                backgroundColor: theme.dangerSoft
-              }]}>
-                <SymbolView name={Icons.remove} size={22} tintColor={theme.danger} />
+              <View style={[styles.removeIcon, { backgroundColor: theme.sportOccupiedBackground }]}>
+                <SymbolView name={Icons.remove} size={24} tintColor={theme.sportRed} />
               </View>
               <View style={styles.flex} />
-              <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setSheet(null)} hitSlop={Spacing.three}>
-                <SymbolView name={Icons.close} size={20} tintColor={theme.textSecondary} />
+              <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setSheet(null)} hitSlop={16}>
+                <SymbolView name={Icons.close} size={22} tintColor={theme.sportTextSecondary} />
               </Pressable>
             </View>
-            <ThemedText type="subtitle" style={styles.removeTitle}>
-              Remove {removing.name}?
-            </ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
+            <Text style={[styles.removeTitle, { color: theme.sportText }]}>Remove {removing.name}?</Text>
+            <Text style={[styles.body, { color: theme.sportTextSecondary }]}>
               This removes {removing.name} from {branch?.name}’s inventory. Members will no longer see it. This action
               can’t be undone.
-            </ThemedText>
+            </Text>
             <View style={styles.row}>
-              <SymbolView name={Icons.branch} size={14} tintColor={theme.textSecondary} />
-              <ThemedText type="small" themeColor="textSecondary">
+              <SymbolView name={Icons.branch} size={16} tintColor={theme.sportTextSecondary} />
+              <Text style={[styles.small, { color: theme.sportTextSecondary }]}>
                 {removing.zone} zone · {removing.station}
-              </ThemedText>
+              </Text>
             </View>
-            <Button
+            <SportButton
               variant="danger"
+              icon={Icons.remove}
               title="Remove equipment"
               onPress={() => {
                 remove(removing);
                 setSheet(null);
               }}
             />
-            <Button variant="secondary" title="Keep equipment" onPress={() => setSheet(null)} />
+            <SportButton variant="outline" title="Keep equipment" onPress={() => setSheet(null)} />
           </View>
         )}
       </BottomSheet>
-    </ThemedView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1
-  },
-  centered: {
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  flex: {
-    flex: 1
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two
-  },
-  wrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two
-  },
-  inner: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    alignSelf: 'center',
-    paddingHorizontal: Spacing.three
-  },
-  list: {
-    gap: Spacing.three
-  },
-  caps: {
-    textTransform: 'uppercase',
-    letterSpacing: 0.5
-  },
-  hero: {
-    paddingBottom: Spacing.six,
-    borderBottomLeftRadius: Spacing.five,
-    borderBottomRightRadius: Spacing.five,
-  },
-  titleRow: {
-    marginTop: Spacing.three
-  },
+  container: { flex: 1 },
+  centered: { alignItems: 'center', justifyContent: 'center' },
+  flex: { flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  inner: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 20 },
+  list: { gap: 14 },
+  header: { gap: 18, paddingBottom: 4 },
+
+  brand: { fontFamily: SportFonts.headingBold, fontSize: 18, letterSpacing: 1.5 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  title: { fontFamily: SportFonts.headingBold, fontSize: 40, lineHeight: 48 },
   branchPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.one,
+    gap: 6,
     minHeight: 44,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.four,
+    maxWidth: 180,
+    paddingHorizontal: 14,
+    borderWidth: 1.5,
+    borderRadius: 999,
   },
-  card: {
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    padding: Spacing.three
-  },
-  overview: {
-    marginTop: -Spacing.five,
-    gap: Spacing.two,
-    marginBottom: Spacing.three,
-    zIndex: 1
-  },
-  overviewHeader: {
-    justifyContent: 'space-between'
-  },
-  overviewHeading: {
-    minWidth: 0
-  },
-  overviewCount: {
-    flexShrink: 0,
-    textAlign: 'right'
-  },
-  statsRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    width: '100%'
-  },
-  stat: {
-    flex: 1,
-    minWidth: 0,
-    alignItems: 'center'
-  },
-  statValue: {
-    fontSize: 24,
-    lineHeight: 30,
-    textAlign: 'center'
-  },
-  statLabel: {
-    width: '100%',
-    textAlign: 'center',
-    fontSize: 11,
-    lineHeight: 16,
-    includeFontPadding: false
-  },
-  search: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    paddingHorizontal: Spacing.three,
-    minHeight: 48,
-    marginBottom: Spacing.three,
-  },
-  searchInput: {
-    fontSize: 16,
-    minHeight: 44
-  },
-  filterChip: {
-    flexGrow: 1,
-    flexBasis: '30%'
-  },
-  listTitle: {
-    fontSize: 17,
-    marginTop: Spacing.three
-  },
-  itemCard: {
-    gap: Spacing.three
-  },
-  itemTop: {
-    alignItems: 'flex-start'
-  },
-  thumb: {
-    width: 52,
-    height: 52,
-    borderRadius: Spacing.three,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  thumbImage: {
-    width: 52,
-    height: 52
-  },
-  itemName: {
-    fontSize: 17
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.one,
-    paddingVertical: Spacing.half,
-    paddingHorizontal: Spacing.two,
-    borderRadius: Spacing.three,
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3
-  },
-  actions: {
-    borderTopWidth: 1,
-    paddingTop: Spacing.two
-  },
-  action: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.one,
-    minHeight: 44
-  },
-  actionDivider: {
-    width: 1,
-    height: 24
-  },
-  empty: {
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingVertical: Spacing.five
-  },
-  fab: {
-    position: 'absolute',
-    right: Spacing.three,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    minHeight: 52,
-    paddingHorizontal: Spacing.four,
-    borderRadius: Spacing.five,
-  },
-  sheetOption: {
-    justifyContent: 'flex-start'
-  },
-  removeSheet: {
-    gap: Spacing.three,
-    paddingBottom: Spacing.two
-  },
-  removeIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: Spacing.three,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  removeTitle: {
-    fontSize: 24,
-    lineHeight: 30
-  },
+
+  body: { fontFamily: SportFonts.body, fontSize: 17, lineHeight: 22 },
+  bodyBold: { fontFamily: SportFonts.bodyBold, fontSize: 17, lineHeight: 22 },
+  small: { fontFamily: SportFonts.body, fontSize: 15, lineHeight: 19 },
+  eyebrow: { fontFamily: SportFonts.bodyBold, fontSize: 13, letterSpacing: 1.2, textTransform: 'uppercase' },
+  sectionTitle: { fontFamily: SportFonts.heading, fontSize: 26, lineHeight: 32 },
+
+  section: { gap: 10 },
+  board: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  tile: { flexGrow: 1, flexBasis: '45%', borderWidth: 1, borderRadius: 16, padding: 14, gap: 4 },
+  badge: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  tileCount: { fontFamily: SportFonts.heading, fontSize: 30, lineHeight: 36 },
+
+  search: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 14, minHeight: 52 },
+  searchInput: { fontFamily: SportFonts.body, fontSize: 18, minHeight: 48 },
+  filterScroll: { marginHorizontal: -20 },
+  filters: { gap: 8, paddingHorizontal: 20 },
+
+  card: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 12 },
+  cardStuck: { borderWidth: 1.5 },
+  itemTop: { alignItems: 'flex-start' },
+  thumb: { width: 72, height: 72, borderRadius: 14, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  thumbImage: { width: 72, height: 72 },
+  cardTitle: { fontFamily: SportFonts.heading, fontSize: 20, lineHeight: 26 },
+  muscle: { marginTop: 4 },
+  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4, paddingHorizontal: 10, borderWidth: 1, borderRadius: 999 },
+  statusText: { fontFamily: SportFonts.bodyBold, fontSize: 14 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  warning: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, padding: 10 },
+  actions: { borderTopWidth: 1, paddingTop: 4 },
+  action: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44 },
+  actionDivider: { width: 1, height: 24 },
+  pressed: { opacity: 0.6 },
+
+  empty: { alignItems: 'center', gap: 14, paddingVertical: 40 },
+
+  addButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingLeft: 12, paddingRight: 16, borderRadius: 999 },
+  addText: { fontFamily: SportFonts.heading, fontSize: 18 },
+
+  sheetOption: { justifyContent: 'flex-start' },
+  removeSheet: { gap: 14, paddingBottom: 8 },
+  removeIcon: { width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  removeTitle: { fontFamily: SportFonts.heading, fontSize: 28, lineHeight: 34 },
 });
