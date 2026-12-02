@@ -1,3 +1,4 @@
+import { logout } from '@/services/auth-service';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
 
@@ -73,6 +74,7 @@ export function useProfile() {
     },
     loading,
     error,
+    logout: () => { void logout().catch(() => setError('Could not sign out. Try again.')); },
     setFitnessLevel: (fitnessLevel: FitnessLevel) => edit(() => ({
       fitnessLevel
     })),

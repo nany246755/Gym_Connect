@@ -24,8 +24,8 @@ export default function CreateSpotRequestScreen() {
     canRequestSpot, attendanceReady, branchName, submitRequest,
   } = useCreateSpotRequestViewModel();
 
-  function handleSubmit() {
-    const result = submitRequest();
+  async function handleSubmit() {
+    const result = await submitRequest();
     if (result.type === 'not-ready') return;
     if (result.type === 'check-in') {
       router.push('/member/branch');

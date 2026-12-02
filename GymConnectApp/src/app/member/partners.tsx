@@ -118,8 +118,8 @@ export default function PartnersScreen() {
     setFilterField(null);
   }
 
-  function requestPartner(memberId: string) {
-    const sent = sendRequest(memberId);
+  async function requestPartner(memberId: string) {
+    const sent = await sendRequest(memberId);
     if (!sent) {
       Alert.alert('Request unavailable', 'You may already have a connection or pending request with this member.');
     }

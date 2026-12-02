@@ -1,3 +1,4 @@
+import { Button } from '@/components/button';
 import { equipmentStatusColors as getStatusColors } from '@/constants/equipment-status-colors';
 
 import { Ionicons } from '@expo/vector-icons';
@@ -407,7 +408,7 @@ export default function EquipmentDetailsScreen() {
     id: string;
   }>();
 
-  const { scrollRef, noteFocusedRef, equipment, loading, error, selectedStatus, note, submitting, submitError, reportSaved, alternatives, alternativesVisible, alternativesLoading, alternativesError, goBack, chooseStatus, changeNote, submitReport, findAlternatives, openAlternative } = useEquipmentDetails(id);
+  const { usageActions,performUsage,usageBusy,usageError,queuePosition,canJoinQueue,toggleQueue,scrollRef, noteFocusedRef, equipment, loading, error, selectedStatus, note, submitting, submitError, reportSaved, alternatives, alternativesVisible, alternativesLoading, alternativesError, goBack, chooseStatus, changeNote, submitReport, findAlternatives, openAlternative } = useEquipmentDetails(id);
 
   const statusColors = equipment
     ? getStatusColors(theme, equipment.status)
@@ -708,6 +709,13 @@ export default function EquipmentDetailsScreen() {
                   />
                 </View>
 
+                <View style={{gap:8,marginVertical:12}}>
+                  <ThemedText type="smallBold">Equipment usage</ThemedText>
+                  {usageActions.map(action=><Button key={action} title={{start:'Start using equipment',almostFinished:'Almost finished',continue:'Continue workout',finish:'Finish and release'}[action]} disabled={usageBusy} onPress={()=>void performUsage(action)} />)}
+                  {canJoinQueue || queuePosition > 0 ? <Button variant="secondary" disabled={usageBusy} title={queuePosition ? `Leave waiting list (position ${queuePosition})` : 'Join waiting list'} onPress={()=>void toggleQueue()} /> : null}
+                  {!usageActions.length&&!canJoinQueue&&<ThemedText type="small">Check in at this branch to claim equipment when available.</ThemedText>}
+                  {usageError&&<ThemedText style={{color:theme.danger}}>{usageError}</ThemedText>}
+                </View>
                 {/* Status reporting */}
                 <EquipmentStatusSelector
                   selectedStatus={selectedStatus}
@@ -880,7 +888,7 @@ export default function EquipmentDetailsScreen() {
                     themeColor="textSecondary"
                     style={styles.notice}
                   >
-                    Demo reports reset when the app restarts
+                    Reports are saved to the shared database
                     and do not update
                     the official equipment status.
                   </ThemedText>

@@ -15,7 +15,6 @@ import { MemberPageHeader } from '@/components/member-page-header';
 import { useTheme } from '@/hooks/use-theme';
 
 import { useSpottingScreenViewModel } from '@/features/spotting/useSpottingScreenViewModel';
-import { DEMO_MEMBERS } from '../../../features/spotting/useSpottingRequests';
 import type { CancellationReason, SpottingRequest } from '../../../features/spotting/types';
 
 const CANCEL_REASONS: CancellationReason[] = [
@@ -27,7 +26,7 @@ export default function SpottingScreen() {
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { tab: requestedTab } = useLocalSearchParams<{ tab?: string }>();
   const {
-    requests, now, currentUserId, setCurrentUserId,
+    requests, now, currentUserId,
     myActiveRequest, availableRequests, acceptRequest,
     completeRequest, cancelRequest,
     canRequestSpot, attendanceReady, branchName,
@@ -140,7 +139,7 @@ export default function SpottingScreen() {
                   <>
                     <View style={styles.infoBox}>
                       <Text style={styles.infoTitle}>Help is on the way</Text>
-                      <Text style={styles.detail}>Spotter: {DEMO_MEMBERS[myActiveRequest.acceptedBy as keyof typeof DEMO_MEMBERS] ?? myActiveRequest.acceptedBy}</Text>
+                      <Text style={styles.detail}>Spotter: {'Accepted by a gym member'}</Text>
                     </View>
                     <Pressable style={styles.darkButton} onPress={() => completeRequest(myActiveRequest.id)}>
                       <Text style={styles.darkButtonText}>Mark request as finished</Text>
@@ -187,23 +186,6 @@ export default function SpottingScreen() {
           </>
         )}
 
-        {/* Kept for FR05/FR06 acceptance and completion tests. */}
-        <View style={styles.testPanel}>
-          <Text style={styles.testLabel}>TESTING MODE · CURRENT MEMBER</Text>
-          <View style={styles.testRow}>
-            {(['user-andro', 'member-omar'] as const).map(id => (
-              <Pressable
-                key={id}
-                style={[styles.testButton, currentUserId === id && styles.testSelected]}
-                onPress={() => setCurrentUserId(id)}
-              >
-                <Text style={[styles.testText, currentUserId === id && styles.testSelectedText]}>
-                  {DEMO_MEMBERS[id]}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
       </ScrollView>
 
       <Modal transparent visible={cancelId !== null} animationType="fade" onRequestClose={() => setCancelId(null)}>

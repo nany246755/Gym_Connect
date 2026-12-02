@@ -43,6 +43,7 @@ export default function ProfileScreen() {
   const timeScroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const {
+    logout,
     data,
     loading,
     error,
@@ -292,14 +293,34 @@ export default function ProfileScreen() {
             </Text>
           )}
 
-          {/* Log out — sign-in is not built yet. */}
-          <PressScale
-            accessibilityLabel="Log out"
-            onPress={() => Alert.alert('Log out', 'Sign-in isn’t built yet, so there is nothing to log out of.')}
-            style={[styles.logout, { borderColor: theme.sportRed }]}>
-            <SymbolView name={Icons.logout} size={20} tintColor={theme.sportRed} />
-            <Text style={[styles.logoutText, { color: theme.sportRed }]}>Log out</Text>
-          </PressScale>
+          {/* Log Out */}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => Alert.alert('Log out', 'Sign out of Gym Connect?', [{text:'Cancel',style:'cancel'},{text:'Log out',onPress:logout}])}
+            style={({ pressed }) => [
+              styles.logout,
+              {
+                borderColor: theme.border,
+                backgroundColor: theme.backgroundElement,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <SymbolView
+              name={ICONS.logout}
+              size={18}
+              tintColor={theme.danger}
+            />
+
+            <ThemedText
+              type="smallBold"
+              style={{
+                color: theme.danger
+              }}
+            >
+              Log out
+            </ThemedText>
+          </Pressable>
         </View>
       </ScrollView>
 

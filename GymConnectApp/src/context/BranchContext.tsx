@@ -7,9 +7,10 @@ import {
   type ReactNode,
 } from 'react';
 
+import { Alert } from 'react-native';
 import { mockUser } from '@/data/mock-user';
 import { useRestTimerActions, useRestTimerSnapshot } from '@/context/RestTimerContext';
-import { loadActiveCheckIn, saveActiveCheckIn } from '@/services/attendance-storage';
+import { watchActiveCheckIn, saveActiveCheckIn } from '@/services/attendance-storage';
 import { getProfile } from '@/services/profile-service';
 
 export type ActiveCheckIn = {
@@ -41,22 +42,10 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   // confirming a checkout ends this session.
   useEffect(() => {
     let mounted = true;
-    loadActiveCheckIn()
-      .then((session) => {
-        if (!mounted) return;
-        activeRef.current = session;
-        setActiveCheckIn(session);
-      })
-      .catch(() => {
-        // If storage is inaccessible, the screen remains usable as a demo;
-        // subsequent save attempts report failure rather than fake success.
-      })
-      .finally(() => {
-        if (mounted) setAttendanceReady(true);
-      });
-    return () => {
-      mounted = false;
-    };
+    const stop = watchActiveCheckIn(session=>{
+      if(!mounted)return;activeRef.current=session;setActiveCheckIn(session);setAttendanceReady(true);
+    },()=>{if(mounted){setAttendanceReady(false);Alert.alert('Attendance','Could not restore attendance. Reopen the app and try again.');}});
+    return()=>{mounted=false;stop();};
   }, []);
 
   // Preferred branch remains independent of active attendance.

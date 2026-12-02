@@ -2,8 +2,12 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, ScrollView } from 'react-native';
 import { router } from 'expo-router';
 import { findEquipmentAlternatives, type EquipmentAlternative } from '@/logic/equipment-alternatives';
-import { getEquipment, listEquipment } from '@/services/equipment-service';
+import { getEquipment, listEquipment, updateEquipmentUsage, watchEquipmentItem } from '@/services/equipment-service';
 import { submitEquipmentReport, type ReportableEquipmentStatus } from '@/services/equipment-report-service';
+import { useBranch } from '@/context/BranchContext';
+import { useSavedProfile } from '@/hooks/use-saved-profile';
+import { getAllowedEquipmentActions, type EquipmentUsageAction } from '@/logic/equipment-usage';
+import { watchWaitlist, joinWaitlist, leaveWaitlist, type WaitlistEntry } from '@/services/waitlist-service';
 import type { Equipment, EquipmentStatus } from '@/types/equipment';
 
 function isReportableStatus(status: EquipmentStatus): status is ReportableEquipmentStatus {
@@ -11,6 +15,11 @@ function isReportableStatus(status: EquipmentStatus): status is ReportableEquipm
 }
 
 export function useEquipmentDetails(id: string) {
+  const profile = useSavedProfile();
+  const {activeCheckIn}=useBranch();
+  const [queue,setQueue]=useState<WaitlistEntry[]>([]);
+  const [usageBusy,setUsageBusy]=useState(false);
+  const [usageError,setUsageError]=useState<string|null>(null);
   // Correct ScrollView instance type.
   const scrollRef =
     useRef<ComponentRef<typeof ScrollView>>(null);
@@ -149,6 +158,15 @@ export function useEquipmentDetails(id: string) {
     };
   }, [id]);
 
+  useEffect(()=>{if(!id)return;return watchEquipmentItem(id,item=>{if(item)setEquipment(item);else{setEquipment(null);setError('Equipment not found.');}},()=>setError('Could not refresh equipment.'));},[id]);
+  const atBranch=!!equipment&&activeCheckIn?.branchId===equipment.branchId;
+  const queueBranch=equipment?.branchId;
+  useEffect(()=>{setQueue([]);if(!id||!atBranch||!queueBranch)return;return watchWaitlist(id,queueBranch,setQueue,()=>setUsageError('Could not load the waiting list.'));},[id,atBranch,queueBranch]);
+  const queuePosition=queue.findIndex(e=>e.userId===profile.id)+1;
+  const usageActions=equipment?getAllowedEquipmentActions(equipment,profile.id).filter(action=>atBranch||action==='finish'):[];
+  const canJoinQueue=atBranch&&!!equipment&&['Occupied','AvailableSoon'].includes(equipment.status)&&equipment.occupiedBy!==profile.id;
+  const performUsage=async(action:EquipmentUsageAction)=>{if(!equipment||usageBusy)return;setUsageBusy(true);setUsageError(null);try{const updated=await updateEquipmentUsage(equipment.id,action);setEquipment(updated);if(action==='start'&&queuePosition)await leaveWaitlist(equipment.id);}catch(e){setUsageError(e instanceof Error?e.message:'Could not update equipment.');}finally{setUsageBusy(false);}};
+  const toggleQueue=async()=>{if(!equipment||usageBusy)return;setUsageBusy(true);setUsageError(null);try{if(queuePosition)await leaveWaitlist(equipment.id);else await joinWaitlist(equipment.id,equipment.branchId);}catch(e){setUsageError(e instanceof Error?e.message:'Could not update waiting list.');}finally{setUsageBusy(false);}};
   const goBack = () => {
     if (router.canGoBack()) {
       router.back();
@@ -292,6 +310,7 @@ export function useEquipmentDetails(id: string) {
 
 
   return {
+    usageActions,performUsage,usageBusy,usageError,queuePosition,canJoinQueue,toggleQueue,
     scrollRef,
     noteFocusedRef,
     equipment,

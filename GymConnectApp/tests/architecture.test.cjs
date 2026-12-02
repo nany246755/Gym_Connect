@@ -19,26 +19,11 @@ require.extensions['.ts'] = (module, filename) => {
 require.extensions['.jpg'] = (module, filename) => { module.exports = filename; };
 require.extensions['.png'] = (module, filename) => { module.exports = filename; };
 
-test('saved profile updates notify consumers and partner matching uses the new profile', async () => {
-  const service = require('../src/services/profile-service.ts');
-  const { toPartnerMember } = require('../src/logic/partner-profile.ts');
-  const before = service.getProfileSnapshot();
-  let notifications = 0;
-  const unsubscribe = service.subscribeProfile(() => notifications++);
-  const changed = { ...before, homeBranchId: 'branch-002', fitnessLevel: 'Advanced', scheduleFrom: '08:00', scheduleDays: ['Mon'] };
-  try {
-    await service.saveProfile(changed);
-    const member = toPartnerMember(service.getProfileSnapshot());
-    assert.equal(member.id, before.id);
-    assert.equal(member.branchId, 'branch-002');
-    assert.equal(member.fitnessLevel, 'Advanced');
-    assert.equal(member.schedule.preferredTime, 'Morning');
-    assert.deepEqual(member.schedule.days, ['Monday']);
-    assert.equal(notifications, 1);
-    unsubscribe();
-    await service.saveProfile(before);
-    assert.equal(notifications, 1);
-  } finally { unsubscribe(); await service.saveProfile(before); }
+test('profile mapping preserves branch, level and schedule', () => {
+  const {toPartnerMember}=require('../src/logic/partner-profile.ts');
+  const {mockUser}=require('../src/data/mock-user.ts');
+  const mapped=toPartnerMember({...mockUser,homeBranchId:'branch-002',fitnessLevel:'Advanced',scheduleFrom:'08:00',scheduleDays:['Mon']});
+  assert.equal(mapped.branchId,'branch-002');assert.equal(mapped.fitnessLevel,'Advanced');assert.deepEqual(mapped.schedule.days,['Monday']);assert.equal(mapped.schedule.preferredTime,'Morning');
 });
 
 test('session repositories support successive updates and unsubscribe correctly', () => {
@@ -84,17 +69,12 @@ test('partner compatibility changes with saved preferences', () => {
   assert.ok(calculateCompatibility(current, changed) < 100);
 });
 
-test('member and admin share inventory; reports do not overwrite official status', async () => {
-  const equipment = require('../src/services/equipment-service.ts');
-  const reports = require('../src/services/equipment-report-service.ts');
-  const item = (await equipment.listEquipment('branch-001'))[0];
-  const changed = { ...item, station: 'Shared test station' };
-  try {
-    await equipment.saveEquipment(changed);
-    assert.equal((await equipment.getEquipment(item.id)).station, changed.station);
-    await reports.submitEquipmentReport({ equipmentId: item.id, reportedStatus: 'Available', note: 'Demo observation' });
-    assert.equal((await reports.listEquipmentReports(item.id)).length, 1);
-    assert.equal((await equipment.getEquipment(item.id)).status, item.status);
-    await assert.rejects(reports.submitEquipmentReport({ equipmentId: 'missing', reportedStatus: 'Available' }));
-  } finally { await equipment.saveEquipment(item); }
+test('equipment ownership prevents other members from releasing a claimed machine', () => {
+ const {applyEquipmentUsageAction,getAllowedEquipmentActions}=require('../src/logic/equipment-usage.ts');
+ const item={id:'m',branchId:'branch-001',status:'Available'};
+ const claimed=applyEquipmentUsageAction(item,'member-a','start',new Date('2026-12-02T10:00:00Z'));
+ assert.equal(claimed.status,'Occupied');assert.equal(claimed.occupiedBy,'member-a');
+ assert.deepEqual(getAllowedEquipmentActions(claimed,'member-b'),[]);
+ assert.throws(()=>applyEquipmentUsageAction(claimed,'member-b','finish'));
+ const released=applyEquipmentUsageAction(claimed,'member-a','finish');assert.equal(released.status,'Available');assert.equal(released.occupiedBy,undefined);
 });

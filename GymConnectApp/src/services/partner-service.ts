@@ -1,44 +1,14 @@
-import { mockMembers } from '@/features/partners/mockMembers';
-
-import { mockUser } from '@/data/mock-user';
-import type { PartnerConnection } from '@/features/partners/types';
-import { createSessionStore } from '@/services/session-store';
-
-// Mock repository boundary. Replace this implementation when a backend is added.
-export function listPartnerMembers() {
-  return mockMembers;
-}
-
-export const partnerConnections = createSessionStore<PartnerConnection[]>(() => {
-  const CURRENT_MEMBER_ID = mockUser.id;
-
-  const now = Date.now();
-
-  return [
-    {
-      id: 'connection-jordan',
-      senderId: 'member-jordan',
-      receiverId: CURRENT_MEMBER_ID,
-      status: 'pending',
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'connection-alex',
-      senderId: CURRENT_MEMBER_ID,
-      receiverId: 'member-alex',
-      status: 'pending',
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'connection-maya',
-      senderId: CURRENT_MEMBER_ID,
-      receiverId: 'member-maya',
-      status: 'accepted',
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
-
-});
+import { collection, doc, getDoc, onSnapshot, query, where, runTransaction, serverTimestamp, deleteDoc } from 'firebase/firestore';
+import { db } from '@/config/firebase';
+import { requireUid } from '@/services/auth-service';
+import { toPartnerMember } from '@/logic/partner-profile';
+import type { GymMember, PartnerConnection } from '@/features/partners/types';
+import type { User } from '@/types/user';
+export function pairId(a:string,b:string){return [a,b].sort().join('__');}
+function member(id:string,d:any):GymMember {const u={id,fullName:d.name,fitnessLevel:d.fitnessLevel,trainingStyles:d.trainingStyles??[],scheduleDays:d.scheduleDays??[],scheduleFrom:d.scheduleFrom??'',homeBranchId:d.branchId,visibleInSearch:d.discoverable} as User;return {...toPartnerMember(u),photoUrl:d.photoUrl??undefined,bio:d.bio??''};}
+export function watchPartnerMembers(branchId:string,next:(m:GymMember[])=>void,fail:(e:Error)=>void){return onSnapshot(query(collection(db,'memberProfiles'),where('branchId','==',branchId),where('discoverable','==',true)),s=>next(s.docs.map(d=>member(d.id,d.data()))),fail);}
+export async function getPartnerMember(id:string){const s=await getDoc(doc(db,'memberProfiles',id));return s.exists()?member(s.id,s.data()):undefined;}
+export function watchConnections(next:(c:PartnerConnection[])=>void,fail:(e:Error)=>void){return onSnapshot(query(collection(db,'connections'),where('participantIds','array-contains',requireUid())),s=>next(s.docs.map(d=>({...d.data(),id:d.id,createdAt:d.data().createdAt?.toMillis()??0,updatedAt:d.data().updatedAt?.toMillis()??0} as PartnerConnection))),fail);}
+export async function requestConnection(other:string){const uid=requireUid();if(other===uid)return false;const ref=doc(db,'connections',pairId(uid,other));return runTransaction(db,async tx=>{const s=await tx.get(ref);if(s.exists())return false;tx.set(ref,{senderId:uid,receiverId:other,participantIds:[uid,other].sort(),status:'pending',createdAt:serverTimestamp(),updatedAt:serverTimestamp()});return true;});}
+export async function acceptConnection(id:string){const ref=doc(db,'connections',id);await runTransaction(db,async tx=>{const s=await tx.get(ref);if(s.data()?.receiverId!==requireUid()||s.data()?.status!=='pending')throw new Error('Request unavailable.');tx.update(ref,{status:'accepted',updatedAt:serverTimestamp()});});}
+export async function removeConnection(id:string){await deleteDoc(doc(db,'connections',id));}

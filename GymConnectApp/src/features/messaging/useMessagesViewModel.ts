@@ -1,19 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { useSavedProfile } from '@/hooks/use-saved-profile';
-import { mockUser } from '@/data/mock-user';
+import { useSharedPartners } from '@/features/partners/PartnersProvider';
 import { useMessaging } from './MessagingContext';
 import type { ChatMessage, Conversation } from './types';
 
-type DemoMemberId = 'user-andro' | 'member-maya';
-const MEMBER_NAMES: Record<string, string> = {
-  'user-andro': mockUser.fullName,
-  'member-maya': 'Maya Brooks',
-  'member-omar': 'Omar Hassan',
-  'member-jordan': 'Jordan Lee',
-  'member-sarah': 'Sarah Ahmed',
-  'member-alex': 'Alex Rivera',
-};
 
 export interface ConversationItem {
   conversation: Conversation;
@@ -27,9 +18,10 @@ export interface ConversationItem {
 /** ViewModel: conversation selection, filtering, unread status and send actions. */
 export function useMessagesViewModel() {
   const profile = useSavedProfile();
+  const {getMember}=useSharedPartners();
   const memberName = useCallback(
-    (id: string) => id === profile.id ? profile.fullName : MEMBER_NAMES[id] ?? id,
-    [profile.id, profile.fullName],
+    (id: string) => id === profile.id ? profile.fullName : getMember(id)?.name ?? 'Gym member',
+    [profile.id, profile.fullName, getMember],
   );
   const { partnerId: requestedPartnerId } = useLocalSearchParams<{ partnerId?: string }>();
   const {
@@ -39,7 +31,7 @@ export function useMessagesViewModel() {
   } = useMessaging();
 
   // Demo-only member switch; remove when authentication supplies a real identity.
-  const [currentMemberId, setCurrentMemberId] = useState<DemoMemberId>('user-andro');
+  const currentMemberId = profile.id;
   const [search, setSearch] = useState('');
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [messageText, setMessageText] = useState('');
@@ -48,17 +40,16 @@ export function useMessagesViewModel() {
   useEffect(() => {
     if (!requestedPartnerId || handledPartnerRef.current === requestedPartnerId) return;
     let active = true;
-    Promise.resolve().then(() => {
+    Promise.resolve().then(async () => {
       if (!active) return;
-      const conversation = getOrCreateConversation('user-andro', requestedPartnerId);
-      if (!conversation) return;
+      const conversation = await getOrCreateConversation(currentMemberId, requestedPartnerId);
+      if (!active || !conversation) return;
       handledPartnerRef.current = requestedPartnerId;
-      setCurrentMemberId('user-andro');
       setSelectedConversationId(conversation.id);
       setMessageText('');
     });
     return () => { active = false; };
-  }, [requestedPartnerId, getOrCreateConversation]);
+  }, [requestedPartnerId, getOrCreateConversation, currentMemberId]);
 
   const conversationItems = useMemo<ConversationItem[]>(() => conversations
     .filter(conversation => conversation.participantIds.includes(currentMemberId))
@@ -101,14 +92,9 @@ export function useMessagesViewModel() {
     setSelectedConversationId(null);
     setMessageText('');
   };
-  const switchDemoMember = () => {
-    closeConversation();
-    setSearch('');
-    setCurrentMemberId(previous => previous === 'user-andro' ? 'member-maya' : 'user-andro');
-  };
-  const handleSendMessage = () => {
+  const handleSendMessage = async () => {
     if (!selectedConversationId || !partnerId || !canSend || !messageText.trim()) return;
-    const success = sendMessage({
+    const success = await sendMessage({
       conversationId: selectedConversationId,
       senderId: currentMemberId,
       receiverId: partnerId,
@@ -121,6 +107,6 @@ export function useMessagesViewModel() {
     currentMemberId, search, setSearch, selectedConversationId, messageText, setMessageText,
     memberName, conversationItems, filteredConversations, selectedConversation, partnerId,
     canSend, chatMessages, getTotalUnreadCount,
-    openConversation, closeConversation, switchDemoMember, handleSendMessage,
+    openConversation, closeConversation, handleSendMessage,
   };
 }

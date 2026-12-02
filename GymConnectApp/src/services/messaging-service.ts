@@ -1,5 +1,12 @@
-import { mockConversations, mockMessages } from '@/features/messaging/mockMessages';
-import { createSessionStore } from '@/services/session-store';
-
-export const conversationStore = createSessionStore(() => [...mockConversations]);
-export const messageStore = createSessionStore(() => [...mockMessages]);
+import { collection, doc, onSnapshot, query, where, runTransaction, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { db } from '@/config/firebase';
+import { requireUid } from '@/services/auth-service';
+import { pairId } from '@/services/partner-service';
+import type { Conversation, ChatMessage, SendMessageInput } from '@/features/messaging/types';
+function iso(v:any){return v?.toDate?.().toISOString()??new Date().toISOString();}
+function conversation(id:string,d:any):Conversation{return {id,participantIds:d.participantIds,createdAt:iso(d.createdAt),updatedAt:iso(d.updatedAt)};}
+export function watchConversations(next:(c:Conversation[])=>void,fail:(e:Error)=>void){return onSnapshot(query(collection(db,'conversations'),where('participantIds','array-contains',requireUid())),s=>next(s.docs.map(d=>conversation(d.id,d.data()))),fail);}
+export function watchMessages(id:string,next:(m:ChatMessage[])=>void,fail:(e:Error)=>void){return onSnapshot(collection(db,'conversations',id,'messages'),s=>next(s.docs.map(d=>({...d.data(),id:d.id,conversationId:id,createdAt:iso(d.data().createdAt)} as ChatMessage))),fail);}
+export async function openChat(other:string):Promise<Conversation>{const uid=requireUid();const id=pairId(uid,other);const ref=doc(db,'conversations',id);return runTransaction(db,async tx=>{const s=await tx.get(ref);if(s.exists())return conversation(s.id,s.data());const now=new Date().toISOString();const participantIds=[uid,other].sort() as [string,string];tx.set(ref,{participantIds,connectionId:id,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});return {id,participantIds,createdAt:now,updatedAt:now};});}
+export async function sendChatMessage(input:SendMessageInput){const uid=requireUid();const text=input.text.trim();if(!text||text.length>2000||input.senderId!==uid)return false;const ref=doc(db,'conversations',input.conversationId);const message=doc(collection(ref,'messages'));const batch=writeBatch(db);batch.set(message,{senderId:uid,receiverId:input.receiverId,text,createdAt:serverTimestamp(),status:'sent'});batch.update(ref,{updatedAt:serverTimestamp()});await batch.commit();return true;}
+export async function readMessages(id:string,items:ChatMessage[]){const uid=requireUid();const pending=items.filter(m=>m.receiverId===uid&&m.status==='sent');for(let i=0;i<pending.length;i+=400){const batch=writeBatch(db);pending.slice(i,i+400).forEach(m=>batch.update(doc(db,'conversations',id,'messages',m.id),{status:'read'}));await batch.commit();}}

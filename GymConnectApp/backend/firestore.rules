@@ -1,0 +1,171 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function userPath(id) { return /databases/$(database)/documents/users/$(id); }
+    function branchPath(id) { return /databases/$(database)/documents/branches/$(id); }
+    function visitPath(id) { return /databases/$(database)/documents/checkIns/$(id); }
+    function profilePath(id) { return /databases/$(database)/documents/memberProfiles/$(id); }
+    function connectionPath(id) { return /databases/$(database)/documents/connections/$(id); }
+    function conversationPath(id) { return /databases/$(database)/documents/conversations/$(id); }
+    function me() { return get(userPath(uid())).data; }
+    function member() { return signedIn() && me().role == 'member'; }
+    function admin() { return signedIn() && me().role == 'admin'; }
+    function authorized() { return member() || admin(); }
+    function self(id) { return signedIn() && uid() == id; }
+    function changed(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function text(v,n) { return v is string && v.size() > 0 && v.size() <= n; }
+    function timestampOrNull(v) { return v == null || v is timestamp; }
+    function photo(v) { return v == null || (v is string && v.size() <= 2048 && v.matches('https://.*')); }
+    function atBranch(branch) {
+      return member() && me().activeCheckInId is string &&
+        get(visitPath(me().activeCheckInId)).data.status == 'active' &&
+        get(visitPath(me().activeCheckInId)).data.userId == uid() &&
+        get(visitPath(me().activeCheckInId)).data.branchId == branch;
+    }
+    function validProfile(d) {
+      return text(d.fullName,50) && photo(d.avatarUrl) &&
+        d.fitnessLevel in ['Beginner','Intermediate','Advanced'] &&
+        d.trainingStyles is list && d.trainingStyles.size() > 0 && d.trainingStyles.size() <= 5 &&
+        d.trainingStyles.hasOnly(['Powerlifting','Bodybuilding','Calisthenics','CrossFit','Cardio']) &&
+        d.scheduleDays is list && d.scheduleDays.size() > 0 && d.scheduleDays.size() <= 7 &&
+        d.scheduleDays.hasOnly(['Mon','Tue','Wed','Thu','Fri','Sat','Sun']) &&
+        d.scheduleFrom is string && d.scheduleFrom.matches('([01][0-9]|2[0-3]):[0-5][0-9]') &&
+        d.scheduleTo is string && d.scheduleTo.matches('([01][0-9]|2[0-3]):[0-5][0-9]') &&
+        d.scheduleFrom < d.scheduleTo && d.visibleInSearch is bool &&
+        d.homeBranchId is string && exists(branchPath(d.homeBranchId));
+    }
+    function matchingProfile(u,p) {
+      return p.name == u.fullName && p.photoUrl == u.avatarUrl && p.fitnessLevel == u.fitnessLevel &&
+        p.trainingStyles == u.trainingStyles && p.scheduleDays == u.scheduleDays &&
+        p.scheduleFrom == u.scheduleFrom && p.scheduleTo == u.scheduleTo &&
+        p.branchId == u.homeBranchId && p.discoverable == u.visibleInSearch;
+    }
+    function countMoves(branch,delta) { return getAfter(branchPath(branch)).data.checkedInCount == get(branchPath(branch)).data.checkedInCount + delta; }
+    function startsVisit(oldId,newId) {
+      let v = getAfter(visitPath(newId)).data;
+      return oldId == null && newId is string && !exists(visitPath(newId)) && v.userId == uid() && v.status == 'active' && countMoves(v.branchId,1);
+    }
+    function endsVisit(oldId,newId) {
+      let v = get(visitPath(oldId)).data;
+      return oldId is string && newId == null && v.userId == uid() && v.status == 'active' && getAfter(visitPath(oldId)).data.status == 'completed' && countMoves(v.branchId,-1);
+    }
+    match /users/{id} {
+      allow get: if self(id);
+      allow update: if self(id) && member() && request.resource.data.updatedAt == request.time && (
+        (changed(['fullName','avatarUrl','fitnessLevel','trainingStyles','scheduleDays','scheduleFrom','scheduleTo','homeBranchId','visibleInSearch','updatedAt']) && validProfile(request.resource.data) && matchingProfile(request.resource.data,getAfter(profilePath(id)).data)) ||
+        (changed(['activeCheckInId','updatedAt']) && ((resource.data.activeCheckInId == null && request.resource.data.activeCheckInId is string && startsVisit(resource.data.activeCheckInId,request.resource.data.activeCheckInId)) || (resource.data.activeCheckInId is string && request.resource.data.activeCheckInId == null && endsVisit(resource.data.activeCheckInId,request.resource.data.activeCheckInId))))
+      );
+    }
+    function pairKey(a,b) { return a < b ? a + '__' + b : b + '__' + a; }
+    function connectionExists(other) { return exists(connectionPath(pairKey(uid(),other))); }
+    function accepted(id) { return exists(connectionPath(id)) && get(connectionPath(id)).data.status == 'accepted' && uid() in get(connectionPath(id)).data.participantIds; }
+    match /memberProfiles/{id} {
+      allow get: if member() && (self(id) || (resource.data.discoverable == true && resource.data.branchId == me().homeBranchId) || connectionExists(id));
+      allow list: if member() && resource.data.discoverable == true && resource.data.branchId == me().homeBranchId;
+      allow update: if member() && self(id) && changed(['name','photoUrl','fitnessLevel','trainingStyles','scheduleDays','scheduleFrom','scheduleTo','branchId','discoverable']) && validProfile(getAfter(userPath(id)).data) && matchingProfile(getAfter(userPath(id)).data,request.resource.data);
+    }
+    match /branches/{id} {
+      allow read: if authorized();
+      allow update: if member() && changed(['checkedInCount']) && request.resource.data.checkedInCount is int && request.resource.data.checkedInCount >= 0 && (
+        (me().activeCheckInId == null && getAfter(userPath(uid())).data.activeCheckInId is string && startsVisit(null,getAfter(userPath(uid())).data.activeCheckInId) && getAfter(visitPath(getAfter(userPath(uid())).data.activeCheckInId)).data.branchId == id) ||
+        (me().activeCheckInId is string && getAfter(userPath(uid())).data.activeCheckInId == null && endsVisit(me().activeCheckInId,null) && get(visitPath(me().activeCheckInId)).data.branchId == id)
+      );
+    }
+    match /checkIns/{id} {
+      allow read: if member() && resource.data.userId == uid();
+      allow create: if member() && request.resource.data.keys().hasOnly(['userId','branchId','checkedInAt','checkedOutAt','status']) &&
+        request.resource.data.userId == uid() && request.resource.data.branchId is string && get(branchPath(request.resource.data.branchId)).data.isActive == true &&
+        request.resource.data.status == 'active' && request.resource.data.checkedOutAt == null &&
+        request.resource.data.checkedInAt is timestamp && request.resource.data.checkedInAt >= request.time - duration.value(30,'s') && request.resource.data.checkedInAt <= request.time + duration.value(5,'s') &&
+        me().activeCheckInId == null && getAfter(userPath(uid())).data.activeCheckInId == id && countMoves(request.resource.data.branchId,1);
+      allow update: if member() && resource.data.userId == uid() && resource.data.status == 'active' && me().activeCheckInId == id &&
+        getAfter(userPath(uid())).data.activeCheckInId == null && changed(['status','checkedOutAt']) && request.resource.data.status == 'completed' && request.resource.data.checkedOutAt == request.time && countMoves(resource.data.branchId,-1);
+    }
+    function equipmentShape(d,id) {
+      return d.keys().hasOnly(['id','branchId','name','zone','station','muscleGroup','units','status','occupiedBy','occupiedAt','estimatedFreeAt','imageUrl','imageKey','floorPlacement','createdAt','updatedAt']) &&
+        d.id == id && d.branchId is string && exists(branchPath(d.branchId)) && text(d.name,100) && text(d.zone,100) && text(d.station,100) &&
+        d.muscleGroup in ['Chest','Back','Legs','Shoulders','Arms','FullBody'] && d.units is int && d.units > 0 && d.units <= 1000 &&
+        d.status in ['Available','Occupied','AvailableSoon','Maintenance'] && (d.occupiedBy == null || d.occupiedBy is string) && timestampOrNull(d.occupiedAt) && timestampOrNull(d.estimatedFreeAt) && photo(d.imageUrl) &&
+        (d.floorPlacement == null || (d.floorPlacement is map && d.floorPlacement.row is int && d.floorPlacement.row >= 1 && d.floorPlacement.row <= 24 && d.floorPlacement.column is int && d.floorPlacement.column >= 1 && d.floorPlacement.column <= 4)) && d.updatedAt == request.time;
+    }
+    function memberUsage() {
+      let old = resource.data;
+      let d = request.resource.data;
+      return member() && (atBranch(old.branchId) || (old.occupiedBy == uid() && d.status == 'Available')) && changed(['status','occupiedBy','occupiedAt','estimatedFreeAt','updatedAt']) && d.updatedAt == request.time && d.estimatedFreeAt == null && (
+        (old.status == 'Available' && d.status == 'Occupied' && d.occupiedBy == uid() && d.occupiedAt is timestamp && d.occupiedAt >= request.time - duration.value(30,'s') && d.occupiedAt <= request.time + duration.value(5,'s')) ||
+        (old.occupiedBy == uid() && old.status in ['Occupied','AvailableSoon'] && ((d.status in ['Occupied','AvailableSoon'] && d.occupiedBy == uid() && d.occupiedAt == old.occupiedAt) || (d.status == 'Available' && d.occupiedBy == null && d.occupiedAt == null)))
+      );
+    }
+    match /equipment/{id} {
+      allow read: if authorized();
+      allow create: if admin() && equipmentShape(request.resource.data,id);
+      allow update: if (admin() && equipmentShape(request.resource.data,id)) || memberUsage();
+      allow delete: if admin();
+    }
+    match /equipmentReports/{id} {
+      allow read: if admin() || (member() && resource.data.reportedBy == uid());
+      allow create: if member() && request.resource.data.keys().hasOnly(['id','equipmentId','branchId','reportedBy','reportedStatus','note','reportedAt','reviewStatus']) &&
+        request.resource.data.id == id && request.resource.data.reportedBy == uid() &&
+        request.resource.data.branchId == get(/databases/$(database)/documents/equipment/$(request.resource.data.equipmentId)).data.branchId &&
+        request.resource.data.reportedStatus in ['Available','Occupied','AvailableSoon'] && request.resource.data.note is string && request.resource.data.note.size() <= 250 &&
+        request.resource.data.reportedAt == request.time && request.resource.data.reviewStatus == 'Pending';
+      allow update: if admin() && resource.data.reviewStatus == 'Pending' && changed(['reviewStatus','reviewedBy','reviewedAt']) && request.resource.data.reviewStatus == 'Resolved' && request.resource.data.reviewedBy == uid() && request.resource.data.reviewedAt == request.time;
+    }
+    match /equipmentWaitlists/{id} {
+      allow get: if member() && (uid() in id.split('__') || atBranch(resource.data.branchId));
+      allow list: if atBranch(resource.data.branchId);
+      allow create: if member() && request.resource.data.keys().hasOnly(['equipmentId','branchId','userId','joinedAt','status']) && request.resource.data.userId == uid() &&
+        id == request.resource.data.equipmentId + '__' + uid() && atBranch(request.resource.data.branchId) &&
+        get(/databases/$(database)/documents/equipment/$(request.resource.data.equipmentId)).data.branchId == request.resource.data.branchId &&
+        get(/databases/$(database)/documents/equipment/$(request.resource.data.equipmentId)).data.status in ['Occupied','AvailableSoon'] &&
+        get(/databases/$(database)/documents/equipment/$(request.resource.data.equipmentId)).data.occupiedBy != uid() && request.resource.data.joinedAt == request.time && request.resource.data.status == 'waiting';
+      allow delete: if member() && resource.data.userId == uid();
+    }
+    function validSpot(d,id) {
+      return self(id) && d.keys().hasOnly(['requesterId','requesterName','branchId','exercise','equipmentId','location','weightKg','createdAt','expiresAt','status']) &&
+        d.requesterId == uid() && atBranch(d.branchId) && text(d.requesterName,50) && text(d.exercise,100) && text(d.equipmentId,150) && text(d.location,150) &&
+        (d.weightKg == null || (d.weightKg is number && d.weightKg > 0 && d.weightKg <= 1000)) && d.createdAt == request.time && d.expiresAt is timestamp && d.expiresAt >= request.time && d.expiresAt <= request.time + duration.value(125,'s') && d.status == 'pending';
+    }
+    match /spottingRequests/{id} {
+      allow get: if member() && (self(id) || atBranch(resource.data.branchId));
+      allow list: if atBranch(resource.data.branchId);
+      allow create: if validSpot(request.resource.data,id);
+      allow update: if (
+        ((resource.data.status in ['completed','cancelled','expired'] || (resource.data.status == 'pending' && resource.data.createdAt + duration.value(2,'m') <= request.time)) && validSpot(request.resource.data,id)) ||
+        (atBranch(resource.data.branchId) && resource.data.status == 'pending' && resource.data.createdAt + duration.value(2,'m') > request.time && resource.data.requesterId != uid() && changed(['status','acceptedBy','acceptedAt']) && request.resource.data.status == 'accepted' && request.resource.data.acceptedBy == uid() && request.resource.data.acceptedAt == request.time) ||
+        (member() && self(id) && resource.data.status == 'accepted' && changed(['status','completedAt']) && request.resource.data.status == 'completed' && request.resource.data.completedAt == request.time) ||
+        (member() && resource.data.status in ['pending','accepted'] && (self(id) || resource.data.get('acceptedBy','') == uid()) && changed(['status','cancelledBy','cancellationReason']) && request.resource.data.status == 'cancelled' && request.resource.data.cancelledBy == uid() && request.resource.data.cancellationReason in ['No longer need assistance','Spotter unavailable','Leaving the gym','Other'])
+      );
+    }
+    function pairMember(id) { return member() && id.split('__').size() == 2 && uid() in id.split('__'); }
+    match /connections/{id} {
+      allow get: if pairMember(id);
+      allow list: if member() && uid() in resource.data.participantIds;
+      allow create: if member() && request.resource.data.keys().hasOnly(['senderId','receiverId','participantIds','status','createdAt','updatedAt']) && request.resource.data.senderId == uid() &&
+        request.resource.data.receiverId is string && request.resource.data.receiverId != uid() && id == pairKey(uid(),request.resource.data.receiverId) &&
+        request.resource.data.participantIds is list && request.resource.data.participantIds.size() == 2 && request.resource.data.participantIds.hasAll([uid(),request.resource.data.receiverId]) &&
+        get(profilePath(request.resource.data.receiverId)).data.discoverable == true && get(profilePath(request.resource.data.receiverId)).data.branchId == me().homeBranchId &&
+        request.resource.data.status == 'pending' && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if member() && resource.data.receiverId == uid() && resource.data.status == 'pending' && changed(['status','updatedAt']) && request.resource.data.status == 'accepted' && request.resource.data.updatedAt == request.time;
+      allow delete: if member() && uid() in resource.data.participantIds;
+    }
+    function participant(id) { return member() && uid() in get(conversationPath(id)).data.participantIds; }
+    match /conversations/{id} {
+      allow get: if pairMember(id);
+      allow list: if member() && uid() in resource.data.participantIds;
+      allow create: if accepted(id) && request.resource.data.keys().hasOnly(['participantIds','connectionId','createdAt','updatedAt']) && request.resource.data.connectionId == id &&
+        request.resource.data.participantIds == get(connectionPath(id)).data.participantIds && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if participant(id) && accepted(id) && changed(['updatedAt']) && request.resource.data.updatedAt == request.time;
+      match /messages/{messageId} {
+        allow read: if participant(id);
+        allow create: if participant(id) && accepted(id) && request.resource.data.keys().hasOnly(['senderId','receiverId','text','createdAt','status']) &&
+          request.resource.data.senderId == uid() && request.resource.data.receiverId != uid() && request.resource.data.receiverId in get(conversationPath(id)).data.participantIds &&
+          text(request.resource.data.text,2000) && request.resource.data.status == 'sent' && request.resource.data.createdAt == request.time;
+        allow update: if participant(id) && resource.data.receiverId == uid() && resource.data.status == 'sent' && changed(['status']) && request.resource.data.status == 'read';
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

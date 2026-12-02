@@ -2,20 +2,14 @@ import { useEffect, useState } from 'react';
 import { Alert, AppState } from 'react-native';
 import { router } from 'expo-router';
 import { useBranch } from '@/context/BranchContext';
-import { getBranches } from '@/services/branch-service';
+import { watchBranches } from '@/services/branch-service';
 import { isBranchOpen } from '@/logic/branchAvailability';
 import type { Branch, BranchWithStatus } from '@/types/branch';
 
 export function useBranchSelection() {
   const [branches, setBranches] = useState<Branch[]>([]);
   useEffect(() => {
-    let active = true;
-    getBranches().then(list => {
-      if (active) setBranches(list);
-    });
-    return () => {
-      active = false;
-    };
+    return watchBranches(setBranches, () => Alert.alert('Connection error','Could not load gym branches.'));
   }, []);
   const {
     activeCheckIn,

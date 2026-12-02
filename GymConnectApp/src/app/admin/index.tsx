@@ -31,7 +31,7 @@ export default function EquipmentInventoryScreen() {
   const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState<'branch' | Equipment | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
-  const { data, loading, error, setBranch, setStatus, setQuery, reset, remove } = useEquipmentInventory();
+  const { data, loading, error, setBranch, setStatus, setQuery, reset, remove, logout, resolveReport } = useEquipmentInventory();
 
   // Word + icon + colour for every status (never colour alone).
   const statusLook: Record<EquipmentStatus, { icon: IconName; badge: string; onBadge: string; bg: string; border: string }> = {
@@ -69,10 +69,44 @@ export default function EquipmentInventoryScreen() {
   const removing = sheet && sheet !== 'branch' ? sheet : null;
 
   const header = (
-    <View style={[styles.inner, styles.header, { paddingTop: insets.top + 20 }]}>
-      <View style={styles.row}>
-        <SymbolView name={Icons.equipment} size={18} tintColor={theme.sportBrand} />
-        <Text style={[styles.brand, { color: theme.sportBrand }]}>GYM CONNECT / ADMIN</Text>
+    <>
+      <View style={[styles.hero, {
+        backgroundColor: theme.hero,
+        paddingTop: insets.top + Spacing.three
+      }]}>
+        <View style={styles.inner}>
+          <View style={styles.row}>
+            <SymbolView name={Icons.equipment} size={16} tintColor={theme.accent} />
+            <ThemedText type="smallBold" style={{
+              color: theme.heroText
+            }}>
+              GYM CONNECT / ADMIN
+            </ThemedText>
+            <Pressable onPress={logout}><ThemedText style={{color:theme.heroText}}>Sign out</ThemedText></Pressable>
+          </View>
+          <View style={[styles.row, styles.titleRow]}>
+            <ThemedText type="subtitle" style={[styles.flex, {
+              color: theme.heroText
+            }]}>
+              Equipment
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Branch ${branch?.name ?? ''}, change`}
+              onPress={() => setSheet('branch')}
+              style={[styles.branchPill, {
+                backgroundColor: theme.heroText
+              }]}>
+              <SymbolView name={Icons.branch} size={16} tintColor={theme.hero} />
+              <ThemedText type="smallBold" style={{
+                color: theme.hero
+              }}>
+                {branch?.name ?? '…'}
+              </ThemedText>
+              <SymbolView name={Icons.chevronDown} size={14} tintColor={theme.hero} />
+            </Pressable>
+          </View>
+        </View>
       </View>
 
       <Animated.View entering={enter(0)} style={styles.titleRow}>
@@ -122,25 +156,36 @@ export default function EquipmentInventoryScreen() {
         </View>
       </Animated.View>
 
-      {/* Search */}
-      <Animated.View
-        entering={enter(2)}
-        style={[
-          styles.search,
-          { backgroundColor: theme.sportSurface, borderColor: searchFocused ? theme.sportLime : theme.sportBorder },
-        ]}>
-        <SymbolView name={Icons.search} size={20} tintColor={theme.sportIcon} />
-        <TextInput
-          value={data.query}
-          onChangeText={setQuery}
-          placeholder="Search equipment or station"
-          placeholderTextColor={theme.sportTextSecondary}
-          accessibilityLabel="Search equipment or station"
-          onFocus={() => setSearchFocused(true)}
-          onBlur={() => setSearchFocused(false)}
-          style={[styles.flex, styles.searchInput, NoWebOutline, { color: theme.sportText }]}
-        />
-      </Animated.View>
+        {data.reports.length>0&&<View style={{gap:8,marginVertical:12}}>
+          <ThemedText type="smallBold">Pending equipment observations</ThemedText>
+          {data.reports.map(report=><View key={report.id} style={{gap:6,padding:8,backgroundColor:theme.backgroundElement,borderRadius:8}}>
+            <ThemedText>{report.equipmentId} · {report.reportedStatus}</ThemedText>
+            <ThemedText type="small">{report.note||'No note provided.'}</ThemedText>
+            <Button title="Mark reviewed" variant="secondary" onPress={()=>void resolveReport(report.id)} />
+          </View>)}
+        </View>}
+        <View
+          style={[
+            styles.search,
+            {
+              backgroundColor: theme.backgroundElement,
+              borderColor: searchFocused ? theme.textSecondary : theme.border
+            },
+          ]}>
+          <SymbolView name={Icons.search} size={18} tintColor={theme.textSecondary} />
+          <TextInput
+            value={data.query}
+            onChangeText={setQuery}
+            placeholder="Search equipment or station"
+            placeholderTextColor={theme.textSecondary}
+            accessibilityLabel="Search equipment or station"
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            style={[styles.flex, styles.searchInput, NoWebOutline, {
+              color: theme.text
+            }]}
+          />
+        </View>
 
       {/* Filters scroll sideways so every status stays one tap away. */}
       <ScrollView

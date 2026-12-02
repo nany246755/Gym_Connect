@@ -1,5 +1,15 @@
-import { BarlowCondensed_500Medium, BarlowCondensed_600SemiBold } from '@expo-google-fonts/barlow-condensed';
-import { Oswald_600SemiBold, Oswald_700Bold, useFonts } from '@expo-google-fonts/oswald';
+
+import {
+  BarlowCondensed_500Medium,
+  BarlowCondensed_600SemiBold,
+} from '@expo-google-fonts/barlow-condensed';
+
+import {
+  Oswald_600SemiBold,
+  Oswald_700Bold,
+  useFonts,
+} from '@expo-google-fonts/oswald';
+
 import {
   DarkTheme,
   DefaultTheme,
@@ -7,19 +17,51 @@ import {
   ThemeProvider,
 } from 'expo-router';
 
-// Our hook: stays 'light' until the web page has loaded, so the server and browser match.
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useEffect } from 'react';
+import { ActivityIndicator, View } from 'react-native';
 
-import {
-  GymConnectProviders,
-} from '../context/GymConnectProviders';
+import { loadAppearance } from '@/services/appearance-storage';
+import { applyAppearance } from '@/logic/appearance';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useAuthSession } from '@/features/auth/useAuthSession';
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
+  const session = useAuthSession();
 
-  // The condensed gym fonts (SportFonts) for every screen. Screens render straight away with the
-  // system font and switch over once these load, so a slow or failed load never blocks the app.
-  useFonts({ Oswald_600SemiBold, Oswald_700Bold, BarlowCondensed_500Medium, BarlowCondensed_600SemiBold });
+  // Load the custom gym fonts.
+  useFonts({
+    Oswald_600SemiBold,
+    Oswald_700Bold,
+    BarlowCondensed_500Medium,
+    BarlowCondensed_600SemiBold,
+  });
+
+  // Restore the user's saved appearance preference.
+  useEffect(() => {
+    void loadAppearance()
+      .then(applyAppearance)
+      .catch(() => {});
+  }, []);
+
+  // Wait for Firebase authentication to initialize.
+  if (!session.ready) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          justifyContent: 'center',
+          alignItems: 'center',
+          backgroundColor:
+            colorScheme === 'dark'
+              ? DarkTheme.colors.background
+              : DefaultTheme.colors.background,
+        }}
+      >
+        <ActivityIndicator />
+      </View>
+    );
+  }
 
   return (
     <ThemeProvider
@@ -29,11 +71,25 @@ export default function RootLayout() {
           : DefaultTheme
       }
     >
-      <GymConnectProviders>
-        <Stack screenOptions={{
-          headerShown: false
-        }} />
-      </GymConnectProviders>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+        }}
+      >
+        <Stack.Protected guard={!session.role}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="welcome" />
+          <Stack.Screen name="login" />
+        </Stack.Protected>
+
+        <Stack.Protected guard={session.role === 'member'}>
+          <Stack.Screen name="member" />
+        </Stack.Protected>
+
+        <Stack.Protected guard={session.role === 'admin'}>
+          <Stack.Screen name="admin" />
+        </Stack.Protected>
+      </Stack>
     </ThemeProvider>
   );
 }

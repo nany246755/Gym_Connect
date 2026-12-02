@@ -8,7 +8,7 @@ import {
 
 import { MUSCLE_LABEL } from '@/logic/equipment';
 import { getBranches } from '@/services/branch-service';
-import { listEquipment } from '@/services/equipment-service';
+import { watchEquipment } from '@/services/equipment-service';
 import type { Equipment } from '@/types/equipment';
 
 // Represents one gym zone and its equipment.
@@ -140,11 +140,8 @@ export function useMemberEquipment(
       setLoading(true);
       setError(null);
 
-      Promise.all([
-        getBranches(),
-        listEquipment(branchId),
-      ])
-        .then(([branches, items]) => {
+      getBranches()
+        .then((branches) => {
           if (!active) return;
 
           const selectedBranch = branches.find(
@@ -155,7 +152,7 @@ export function useMemberEquipment(
             selectedBranch?.name ?? 'Unknown branch'
           );
 
-          setEquipment(items);
+
         })
         .catch(() => {
           if (!active) return;
@@ -169,9 +166,11 @@ export function useMemberEquipment(
           }
         });
 
+      const stop = watchEquipment(branchId, items => { if (active) {setEquipment(items);setLoading(false);} }, () => {if(active){setError('Could not load branch equipment.');setLoading(false);}});
       // Ignore outdated loads when the screen loses focus.
       return () => {
         active = false;
+        stop();
       };
     }, [branchId])
   );
