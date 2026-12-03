@@ -82,7 +82,10 @@ export default function RootLayout() {
           <Stack.Screen name="login" />
         </Stack.Protected>
 
-        <Stack.Protected guard={session.role === 'member'}>
+        <Stack.Protected
+          guard={session.role === 'member'}
+          redirectTo={session.role === null ? '/welcome' : undefined}
+        >
           <Stack.Screen name="member" />
         </Stack.Protected>
 

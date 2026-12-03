@@ -2,13 +2,14 @@ import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Image as RNImage, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Image as RNImage, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomSheet } from '@/components/bottom-sheet';
 import { MEMBER_TAB_BAR_SPACE, useHideMemberTabBar } from '@/components/member-tab-bar';
 import { PressScale } from '@/components/press-scale';
+import { SportButton } from '@/components/sport-button';
 import { SportChip } from '@/components/sport-chip';
 import { SportSegmented } from '@/components/sport-segmented';
 import { WeightPlates } from '@/components/weight-plates';
@@ -39,7 +40,7 @@ export default function ProfileScreen() {
   const scheme = useColorScheme();
   const insets = useSafeAreaInsets();
 
-  const [sheet, setSheet] = useState<'branch' | 'from' | 'to' | null>(null);
+  const [sheet, setSheet] = useState<'branch' | 'from' | 'to' | 'logout' | null>(null);
   const timeScroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const {
@@ -293,34 +294,12 @@ export default function ProfileScreen() {
             </Text>
           )}
 
-          {/* Log Out */}
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => Alert.alert('Log out', 'Sign out of Gym Connect?', [{text:'Cancel',style:'cancel'},{text:'Log out',onPress:logout}])}
-            style={({ pressed }) => [
-              styles.logout,
-              {
-                borderColor: theme.border,
-                backgroundColor: theme.backgroundElement,
-                opacity: pressed ? 0.8 : 1,
-              },
-            ]}
-          >
-            <SymbolView
-              name={ICONS.logout}
-              size={18}
-              tintColor={theme.danger}
-            />
-
-            <ThemedText
-              type="smallBold"
-              style={{
-                color: theme.danger
-              }}
-            >
-              Log out
-            </ThemedText>
-          </Pressable>
+          <SportButton
+            title="Log out"
+            icon={Icons.logout}
+            variant="dangerOutline"
+            onPress={() => setSheet('logout')}
+          />
         </View>
       </ScrollView>
 
@@ -428,6 +407,20 @@ export default function ProfileScreen() {
               style={styles.slot}
             />
           ))}
+        </View>
+      </BottomSheet>
+      <BottomSheet sport visible={sheet === 'logout'} title="Sign out of Gym Connect?" onClose={() => setSheet(null)}>
+        <View style={styles.row}>
+          <SportButton title="Cancel" variant="outline" containerStyle={styles.flex} onPress={() => setSheet(null)} />
+          <SportButton
+            title="Log out"
+            variant="danger"
+            containerStyle={styles.flex}
+            onPress={() => {
+              setSheet(null);
+              logout();
+            }}
+          />
         </View>
       </BottomSheet>
     </View>
@@ -562,9 +555,6 @@ const styles = StyleSheet.create({
   status: { paddingHorizontal: 8, paddingVertical: 1, borderRadius: 999 },
   statusText: { fontFamily: SportFonts.bodyBold, fontSize: 13 },
   divider: { borderTopWidth: 1, paddingTop: 14 },
-
-  logout: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 54, borderWidth: 1.5, borderRadius: 14 },
-  logoutText: { fontFamily: SportFonts.heading, fontSize: 19 },
 
   saveBar: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, paddingTop: 16, paddingHorizontal: 20 },
   unsavedDot: { width: 10, height: 10, borderRadius: 5 },
