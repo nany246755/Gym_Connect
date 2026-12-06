@@ -1,13 +1,11 @@
 import { calculateCompatibility } from '@/logic/partner-matching';
-
 import { useEffect, useMemo, useState } from 'react';
 import { Alert } from 'react-native';
-
-import { useBranch } from '@/context/BranchContext';
 import { getBranchName } from '@/services/branch-service';
 import { useSavedProfile } from '@/hooks/use-saved-profile';
 import { toPartnerMember } from '@/logic/partner-profile';
-import { watchConnections, watchPartnerMembers, getPartnerMember, requestConnection, acceptConnection, removeConnection } from '@/services/partner-service';
+import { watchConnections, watchPartnerMembers, getPartnerMember,
+   requestConnection, acceptConnection, removeConnection } from '@/services/partner-service';
 
 import type {
   GymMember,
@@ -15,6 +13,7 @@ import type {
   PartnerConnection,
   PartnerFilters,
 } from './types';
+import { showToast } from '@/services/toast-service';
 
 // Default filters: show everyone at the selected branch.
 const DEFAULT_FILTERS: PartnerFilters = {
@@ -27,8 +26,7 @@ const DEFAULT_FILTERS: PartnerFilters = {
 
 export function usePartners() {
   const profile = useSavedProfile();
-  const { preferredBranchId } = useBranch();
-  const branchName = getBranchName(preferredBranchId);
+  const branchName = getBranchName(profile.homeBranchId);
   const currentMember = useMemo(() => toPartnerMember(profile), [profile]);
   const CURRENT_MEMBER_ID = profile.id;
   const CURRENT_BRANCH_ID = profile.homeBranchId;
@@ -142,25 +140,130 @@ export function usePartners() {
     );
   }
 
-  async function sendRequest(memberId: string): Promise<boolean> {
-    const member = getMember(memberId);
+  
+async function sendRequest(
+  memberId: string
+): Promise<boolean> {
+  const member = getMember(memberId);
 
-    if (
-      !member ||
-      memberId === CURRENT_MEMBER_ID ||
-      !member.discoverable ||
-      member.branchId !== CURRENT_BRANCH_ID ||
-      getConnection(memberId)
-    ) {
-      return false;
+  if (
+    !member ||
+    memberId === CURRENT_MEMBER_ID ||
+    !member.discoverable ||
+    member.branchId !== CURRENT_BRANCH_ID ||
+    getConnection(memberId)
+  ) {
+    return false;
+  }
+
+  try {
+    const success = await requestConnection(
+      memberId
+    );
+
+    if (success) {
+      showToast(
+        `Partner request sent to ${member.name}.`
+      );
     }
 
-    try { return await requestConnection(memberId); } catch { fail(); return false; }
+    return success;
+
+  } catch (error) {
+    showToast(
+      'Could not send partner request.',
+      'error'
+    );
+
+    return false;
   }
-  function acceptRequest(connectionId:string){void acceptConnection(connectionId).catch(fail);}
-  function declineRequest(connectionId:string){void removeConnection(connectionId).catch(fail);}
-  function cancelRequest(connectionId:string){void removeConnection(connectionId).catch(fail);}
-  function disconnectPartner(connectionId:string){void removeConnection(connectionId).catch(fail);}
+}
+
+async function acceptRequest(
+  connectionId: string
+) {
+  const connection = connections.find(
+    item => item.id === connectionId
+  );
+
+  const partner = connection
+    ? getMember(connection.senderId)
+    : undefined;
+
+  try {
+    await acceptConnection(connectionId);
+
+    showToast(
+      partner
+        ? `You're now connected with ${partner.name}.`
+        : 'Partner request accepted.'
+    );
+
+  } catch (error) {
+    showToast(
+      'Could not accept partner request.',
+      'error'
+    );
+  }
+}
+
+async function declineRequest(
+  connectionId: string
+) {
+  try {
+    await removeConnection(connectionId);
+
+    showToast(
+      'Partner request declined.',
+      'info'
+    );
+
+  } catch (error) {
+    showToast(
+      'Could not decline partner request.',
+      'error'
+    );
+  }
+}
+
+async function cancelRequest(
+  connectionId: string
+) {
+  try {
+    await removeConnection(connectionId);
+
+    showToast(
+      'Partner request cancelled.',
+      'info'
+    );
+
+  } catch (error) {
+    showToast(
+      'Could not cancel partner request.',
+      'error'
+    );
+  }
+}
+
+async function disconnectPartner(
+  connectionId: string
+) {
+  try {
+    await removeConnection(connectionId);
+
+    showToast(
+      'Partner disconnected.',
+      'info'
+    );
+
+  } catch (error) {
+    showToast(
+      'Could not disconnect partner.',
+      'error'
+    );
+  }
+}
+
 
   function resetFilters() {
     setFilters(DEFAULT_FILTERS);

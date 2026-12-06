@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MEMBER_TAB_BAR_SPACE } from '@/components/member-tab-bar';
 import { PressScale } from '@/components/press-scale';
+import { SportButton } from '@/components/sport-button';
 import { WeightPlates } from '@/components/weight-plates';
 import { Icons, type IconName } from '@/constants/icons';
 import { MaxContentWidth, SportFonts } from '@/constants/theme';
@@ -34,13 +35,17 @@ export default function MemberDashboardScreen() {
   const theme = useTheme();
   const scheme = useColorScheme();
   const insets = useSafeAreaInsets();
-  const { data, loading, error } = useMemberDashboard();
+  const { data, loading, error, retry } = useMemberDashboard();
 
   if (loading || !data.branch || !data.counts) {
     return (
       <View style={[styles.container, styles.centered, { backgroundColor: theme.sportBackground }]}>
         {error ? (
-          <Text style={[styles.body, { color: theme.sportTextSecondary }]}>{error}</Text>
+          <View style={styles.loadFailed} accessibilityRole="alert">
+            <SymbolView name={Icons.warning} size={34} tintColor={theme.sportRed} />
+            <Text style={[styles.body, styles.center, { color: theme.sportText }]}>{error}</Text>
+            <SportButton icon={Icons.reset} title="Try again" onPress={retry} />
+          </View>
         ) : (
           <ActivityIndicator color={theme.sportLime} />
         )}
@@ -327,6 +332,8 @@ function LiveDot({ color }: { color: string }) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   centered: { alignItems: 'center', justifyContent: 'center' },
+  center: { textAlign: 'center' },
+  loadFailed: { alignItems: 'center', gap: 14, paddingHorizontal: 32 },
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   inner: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 20 },

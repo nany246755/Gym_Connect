@@ -5,9 +5,19 @@ import {
   router,
   useLocalSearchParams,
 } from 'expo-router';
-import { useRef } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import { Ionicons } from '@expo/vector-icons';
+import { useSocialTheme, type SocialTheme } from '@/hooks/use-social-theme';
 
 import {
+  AccessibilityInfo,
+  BackHandler,
+  Image,
+  Keyboard,
+  ScrollView,
+  Animated,
+  Easing,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -16,6 +26,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -23,21 +34,63 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { firstName } from '@/logic/dashboard';
 import { useMessagesViewModel, type ConversationItem } from '@/features/messaging/useMessagesViewModel';
 import type { ChatMessage } from '@/features/messaging/types';
+import { useSharedPartners } from '@/features/partners/PartnersProvider';
+import { calculateCompatibility } from '@/logic/partner-matching';
+import { getBranchName } from '@/services/branch-service';
+import { ShareWorkoutButton } from '@/features/partners/ShareWorkoutButton';
+
+function ScreenTransition({ children, direction }: {
+  children: ReactNode;
+  direction: 'left' | 'right';
+}) {
+  const colors = useSocialTheme();
+  const progress = useRef(new Animated.Value(0)).current;
+  const { width } = useWindowDimensions();
+  const distance = Math.min(width * 0.45, 180);
+
+  useEffect(() => {
+    let active = true;
+    let animation: Animated.CompositeAnimation | undefined;
+    const preference = Platform.OS === 'web'
+      ? Promise.resolve(false)
+      : AccessibilityInfo.isReduceMotionEnabled().catch(() => true);
+    preference.then(reduced => {
+      if (!active) return;
+      if (reduced) {
+        progress.setValue(1);
+        return;
+      }
+      animation = Animated.timing(progress, {
+        toValue: 1,
+        duration: 340,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: Platform.OS !== 'web',
+      });
+      animation.start();
+    });
+    return () => {
+      active = false;
+      animation?.stop();
+    };
+  }, [progress]);
+
+  return (
+    <View style={{ flex: 1, overflow: 'hidden', backgroundColor: colors.background }}>
+      <Animated.View style={{ flex: 1, opacity: progress.interpolate({
+        inputRange: [0, 1], outputRange: [0.25, 1],
+      }), transform: [{ translateX: progress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [direction === 'right' ? distance : -distance, 0],
+      }) }] }}>
+        {children}
+      </Animated.View>
+    </View>
+  );
+}
 
 // ==========================================
 // DESIGN SYSTEM
 // ==========================================
-
-const C = {
-  midnight: '#14213D',
-  marigold: '#FCA311',
-  background: '#F5F6F8',
-  white: '#FFFFFF',
-  muted: '#788294',
-  border: '#E7EAF0',
-  softYellow: '#FFF4DA',
-  softGray: '#EEF0F4',
-};
 
 // ==========================================
 // HELPER FUNCTIONS
@@ -61,6 +114,9 @@ function formatTime(value?: string): string {
 // ==========================================
 
 function MessagesContent() {
+  const colors = useSocialTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { height } = useWindowDimensions();
   const {
     currentMemberId, search, setSearch, messageText, setMessageText,
     memberName, filteredConversations, selectedConversation, partnerId,
@@ -69,18 +125,52 @@ function MessagesContent() {
   } = useMessagesViewModel();
   // Scrolling belongs to the View; conversation state and actions belong to its ViewModel.
   const chatListRef = useRef<FlatList<ChatMessage>>(null);
+  const { getMember, currentMember } = useSharedPartners();
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [chatDirection, setChatDirection] = useState<'left' | 'right'>('right');
+  const partner = partnerId ? getMember(partnerId) : undefined;
+
+  function openPartnerProfile() {
+    if (!partnerId) return;
+    Keyboard.dismiss();
+    setProfileOpen(true);
+  }
+
+  function closePartnerProfile() {
+    setChatDirection('left');
+    setProfileOpen(false);
+  }
+
+  useEffect(() => {
+    if (!profileOpen || Platform.OS === 'web') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setChatDirection('left');
+      setProfileOpen(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [profileOpen]);
+
   // ==========================================
   // CHAT MESSAGE BUBBLE
   // ==========================================
 
-  function renderMessage({
-    item,
-  }: {
-    item: ChatMessage;
-  }) {
+  function renderMessage({ item, index }: { item: ChatMessage; index: number }) {
     const isMine = item.senderId === currentMemberId;
+    const date = new Date(item.createdAt);
+    const day = date.toDateString();
+    const showDate = index === 0 || day !== new Date(chatMessages[index - 1].createdAt).toDateString();
+    const dateLabel = day === new Date().toDateString() ? 'Today' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
     return (
+      <>
+      {showDate && !Number.isNaN(date.getTime()) && (
+        <View style={styles.dateRow}>
+          <View style={styles.dateLine} />
+          <Text style={styles.dateText}>{dateLabel}</Text>
+          <View style={styles.dateLine} />
+        </View>
+      )}
       <View
         style={[
           styles.messageRow,
@@ -89,6 +179,11 @@ function MessagesContent() {
             : styles.messageRowOther,
         ]}
       >
+        {!isMine && (
+          <View style={styles.smallAvatar}>
+            <Text style={styles.smallAvatarText}>{initials(memberName(partnerId))}</Text>
+          </View>
+        )}
         <View
           style={[
             styles.messageBubble,
@@ -128,6 +223,7 @@ function MessagesContent() {
           </View>
         </View>
       </View>
+      </>
     );
   }
 
@@ -135,8 +231,71 @@ function MessagesContent() {
   // INDIVIDUAL CHAT SCREEN
   // ==========================================
 
+  if (selectedConversation && profileOpen) {
+    const facts = partner ? [
+      ['Preferred schedule', partner.schedule.preferredTime],
+      ['Home branch', getBranchName(partner.branchId) ?? partner.branchId],
+      ['Training days', partner.schedule.days.map(day => day.slice(0, 3)).join(', ') || 'Not specified'],
+      ['Fitness level', partner.fitnessLevel],
+    ] : [];
+
+    return (
+      <ScreenTransition key="partner-profile" direction="right">
+        <SafeAreaView style={styles.screen}>
+          <ScrollView contentContainerStyle={styles.partnerProfileContent}>
+            <Pressable accessibilityRole="button" onPress={closePartnerProfile} style={styles.profileBack}>
+              <Ionicons name="arrow-back" size={22} color={colors.textSecondary} />
+              <Text style={styles.profileBackText}>Back to chat</Text>
+            </Pressable>
+            <Text style={styles.eyebrow}>TRAINING PARTNER</Text>
+            <View style={styles.partnerProfileCard}>
+              <View style={styles.profileIdentity}>
+                {partner?.photoUrl ? (
+                  <Image source={{ uri: partner.photoUrl }} style={styles.profileAvatar} />
+                ) : (
+                  <View style={styles.profileAvatar}>
+                    <Text style={styles.profileAvatarText}>{initials(memberName(partnerId))}</Text>
+                  </View>
+                )}
+                <Text style={styles.profileName}>{memberName(partnerId)}</Text>
+                {partner ? (
+                  <>
+                    <Text style={styles.profileDescription}>{partner.fitnessLevel} · {partner.trainingStyles.join(', ')}</Text>
+                    <View style={styles.profileMatch}><Text style={styles.profileMatchText}>{calculateCompatibility(partner, currentMember)}% MATCH</Text></View>
+                  </>
+                ) : <Text style={styles.profileDescription}>Partner profile details are currently unavailable.</Text>}
+              </View>
+              {partner ? (
+                <>
+                  <View style={styles.profileFacts}>
+                    {facts.map(([label, value]) => (
+                      <View key={label} style={styles.profileFact}>
+                        <Text style={styles.profileFactLabel}>{label}</Text>
+                        <Text style={styles.profileFactValue}>{value}</Text>
+                      </View>
+                    ))}
+                  </View>
+                  <View style={styles.profileAbout}>
+                    <Text style={styles.eyebrow}>ABOUT</Text>
+                    <Text style={styles.profileDescription}>{partner.bio?.trim() || 'No biography provided.'}</Text>
+                  </View>
+                </>
+              ) : null}
+              <Pressable accessibilityRole="button" style={styles.profileMessageButton} onPress={closePartnerProfile}>
+                <Ionicons name="chatbubble-outline" size={19} color={colors.onPrimary} />
+                <Text style={styles.profileMessageText}>Back to conversation</Text>
+              </Pressable>
+              {partner && canSend ? <ShareWorkoutButton partnerName={partner.name} branchName={getBranchName(partner.branchId) ?? ''} isConnected={canSend} /> : null}
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      </ScreenTransition>
+    );
+  }
+
   if (selectedConversation) {
     return (
+      <ScreenTransition key="chat" direction={chatDirection}>
       <SafeAreaView style={styles.screen}>
         <KeyboardAvoidingView
           style={styles.flex}
@@ -150,33 +309,33 @@ function MessagesContent() {
 
           <View style={styles.chatHeader}>
             <Pressable
-              onPress={closeConversation}
+              onPress={() => { setChatDirection('right'); closeConversation(); }}
               style={styles.backButton}
               accessibilityRole="button"
               accessibilityLabel="Back to conversations"
             >
-              <Text style={styles.backButtonText}>
-                ‹
-              </Text>
+              <Ionicons name="arrow-back" size={24} color={colors.textSecondary} />
             </Pressable>
 
-            <View style={styles.chatHeaderAvatar}>
-              <Text style={styles.chatHeaderAvatarText}>
-                {initials(memberName(partnerId))}
-              </Text>
-            </View>
-
-            <View style={styles.chatHeaderDetails}>
-              <Text style={styles.chatHeaderName}>
-                {memberName(partnerId)}
-              </Text>
-
-              <Text style={styles.chatHeaderSubtitle}>
-                {canSend
-                  ? 'Connected workout partner'
-                  : 'Disconnected'}
-              </Text>
-            </View>
+            <Pressable
+              style={({ pressed }) => [ styles.chatProfileLink, { opacity: pressed ? 0.75 : 1 } ]}
+              onPress={openPartnerProfile}
+              accessibilityRole="button"
+              accessibilityLabel={`View ${memberName(partnerId)} profile`}
+            >
+              {partner?.photoUrl ? (
+                <Image source={{ uri: partner.photoUrl }} style={styles.chatHeaderAvatar} />
+              ) : (
+                <View style={styles.chatHeaderAvatar}>
+                  <Text style={styles.chatHeaderAvatarText}>{initials(memberName(partnerId))}</Text>
+                </View>
+              )}
+              <View style={styles.chatHeaderDetails}>
+                <Text style={styles.chatHeaderName}>{memberName(partnerId)}</Text>
+                <Text style={styles.chatHeaderSubtitle}>{canSend ? 'Connected workout partner' : 'Disconnected'}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={19} color={colors.textSecondary} />
+            </Pressable>
           </View>
 
           {/* DISCONNECTED NOTICE */}
@@ -210,9 +369,7 @@ function MessagesContent() {
             }
             ListEmptyComponent={
               <View style={styles.emptyChat}>
-                <Text style={styles.emptyChatIcon}>
-                  💬
-                </Text>
+                <View style={styles.emptyIcon}><Ionicons name="chatbubble-ellipses-outline" size={30} color={colors.black} /></View>
 
                 <Text style={styles.emptyChatTitle}>
                   Start the conversation
@@ -244,7 +401,7 @@ function MessagesContent() {
                   ? 'Type a message...'
                   : 'Messaging unavailable'
               }
-              placeholderTextColor={C.muted}
+              placeholderTextColor={colors.textSecondary}
               multiline
               maxLength={1000}
               editable={canSend}
@@ -263,13 +420,12 @@ function MessagesContent() {
                 styles.sendButtonDisabled,
               ]}
             >
-              <Text style={styles.sendButtonText}>
-                ➤
-              </Text>
+              <Ionicons name="send-outline" size={22} color={colors.onPrimary} />
             </Pressable>
           </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
+      </ScreenTransition>
     );
   }
 
@@ -359,62 +515,53 @@ function MessagesContent() {
   // ==========================================
 
   return (
+    <ScreenTransition key="inbox" direction="left">
     <SafeAreaView style={styles.screen}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.headerTitle}>
-            Messages
-          </Text>
-
-          <Text style={styles.headerSubtitle}>
-            Connect. Train. Grow.
-          </Text>
+      <View style={[styles.header, { minHeight: Math.min(180, height * 0.23) }] }>
+        <View pointerEvents="none" style={styles.heroRing} />
+        <View style={styles.heroCopy}>
+          <Text style={styles.eyebrow}>TRAIN TOGETHER</Text>
+          <Text style={styles.headerTitle}>Messages</Text>
+          <Text style={styles.headerSubtitle}>Connect. Train. Grow.</Text>
+          <Text style={styles.accountLabel}>{firstName(memberName(currentMemberId)).toUpperCase()}</Text>
         </View>
-
-        <View style={styles.headerRight}>
-          {getTotalUnreadCount(currentMemberId) >
-            0 && (
-              <View style={styles.headerUnread}>
-                <Text style={styles.headerUnreadText}>
-                  {getTotalUnreadCount(
-                    currentMemberId
-                  )}
-                </Text>
-              </View>
-            )}
-
-          <Text style={styles.demoSwitchText}>{firstName(memberName(currentMemberId)).toUpperCase()}</Text>
-        </View>
-      </View>
-
-
-      {/* CONVERSATION HEADING + SHORTCUT */}
-      <View style={styles.sectionHeading}>
-        <Text style={styles.sectionTitle}>Your Conversations</Text>
         <Pressable
           onPress={() => router.push('/member/partners')}
           style={styles.partnersShortcut}
           accessibilityRole="button"
           accessibilityLabel="Back to Workout Partners"
         >
-          <Text style={styles.partnersShortcutText}>← Workout Partners</Text>
+          <Ionicons name="arrow-back" size={17} color={colors.onPrimary} />
+          <Text style={styles.partnersShortcutText}>Partners</Text>
         </Pressable>
+      </View>
+
+      <View style={styles.sectionHeading}>
+        <View style={styles.flex}>
+          <Text style={styles.eyebrow}>YOUR INBOX</Text>
+          <Text style={styles.sectionTitle}>Conversations</Text>
+        </View>
+        {getTotalUnreadCount(currentMemberId) > 0 && (
+          <View style={styles.headerUnread}>
+            <Text style={styles.headerUnreadText} accessibilityLabel="Unread messages">
+              {getTotalUnreadCount(currentMemberId) > 99 ? '99+' : getTotalUnreadCount(currentMemberId)}
+            </Text>
+          </View>
+        )}
       </View>
 
       {/* SEARCH */}
 
       <View style={styles.searchWrapper}>
         <View style={styles.searchBox}>
-          <Text style={styles.searchSymbol}>
-            ⌕
-          </Text>
+          <Ionicons name="search-outline" size={22} color={colors.textSecondary} />
 
           <TextInput
             style={styles.searchInput}
             value={search}
             onChangeText={setSearch}
             placeholder="Search conversations"
-            placeholderTextColor={C.muted}
+            placeholderTextColor={colors.textSecondary}
             autoCapitalize="none"
             autoCorrect={false}
           />
@@ -435,9 +582,7 @@ function MessagesContent() {
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
           <View style={styles.emptyList}>
-            <Text style={styles.emptyChatIcon}>
-              💬
-            </Text>
+            <View style={styles.emptyIcon}><Ionicons name="chatbubbles-outline" size={30} color={colors.black} /></View>
 
             <Text style={styles.emptyChatTitle}>
               No conversations found
@@ -452,6 +597,7 @@ function MessagesContent() {
         }
       />
     </SafeAreaView>
+    </ScreenTransition>
   );
 }
 
@@ -468,9 +614,38 @@ export default function MessagesScreen() {
 // STYLES
 // ==========================================
 
-const styles = StyleSheet.create({
+const createStyles = (c: SocialTheme) => StyleSheet.create({
+  chatProfileLink: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44 },
+  partnerProfileContent: { padding: 20, paddingBottom: 40, gap: 16 },
+  profileBack: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  profileBackText: { color: c.textSecondary, fontSize: 14, fontWeight: '700' },
+  partnerProfileCard: { backgroundColor: c.backgroundElement, borderColor: c.border, borderWidth: 1, borderRadius: 20, padding: 18, gap: 16 },
+  profileIdentity: { alignItems: 'center', gap: 10, paddingVertical: 12 },
+  profileAvatar: { width: 78, height: 78, borderRadius: 39, backgroundColor: c.teal, alignItems: 'center', justifyContent: 'center' },
+  profileAvatarText: { color: c.black, fontSize: 25, fontWeight: '800' },
+  profileName: { color: c.text, fontSize: 24, fontWeight: '800', textAlign: 'center' },
+  profileDescription: { color: c.textSecondary, fontSize: 13, lineHeight: 20 },
+  profileMatch: { backgroundColor: c.lime, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 7 },
+  profileMatchText: { color: c.black, fontSize: 12, fontWeight: '800' },
+  profileFacts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
+  profileFact: { width: '48%', borderWidth: 1, borderColor: c.border, borderRadius: 12, padding: 12, gap: 6, minHeight: 73 },
+  profileFactLabel: { color: c.textSecondary, fontSize: 11 },
+  profileFactValue: { color: c.text, fontSize: 13, fontWeight: '700' },
+  profileAbout: { backgroundColor: c.accentSoft, borderRadius: 13, padding: 14, gap: 8 },
+  profileMessageButton: { backgroundColor: c.lime, minHeight: 48, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 12 },
+  profileMessageText: { color: c.onPrimary, fontSize: 14, fontWeight: '800' },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 18 },
+  dateLine: { flex: 1, height: 1, backgroundColor: c.border },
+  dateText: { color: c.textSecondary, fontSize: 11 },
+  heroCopy: { flex: 1, gap: 5 },
+  eyebrow: { color: c.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1.6 },
+  accountLabel: { color: c.textSecondary, fontSize: 10, fontWeight: '700', marginTop: 5 },
+  heroRing: { position: 'absolute', right: -80, top: -65, width: 220, height: 220, borderRadius: 110, borderWidth: 1, borderColor: c.border, backgroundColor: c.isDark ? '#20291D' : '#E1EBCD' },
+  emptyIcon: { width: 62, height: 62, borderRadius: 31, backgroundColor: c.teal, alignItems: 'center', justifyContent: 'center', marginBottom: 15 },
+  smallAvatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: c.accentSoft, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center' },
+  smallAvatarText: { color: c.textSecondary, fontSize: 9, fontWeight: '700' },
   partnersShortcut: {
-    backgroundColor: C.marigold,
+    backgroundColor: c.lime,
     paddingHorizontal: 14,
     minHeight: 42,
     paddingVertical: 10,
@@ -478,10 +653,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
+    flexDirection: 'row',
+    gap: 7,
   },
 
   partnersShortcutText: {
-    color: C.midnight,
+    color: c.onPrimary,
     fontSize: 13,
     fontWeight: '800',
   },
@@ -491,28 +668,32 @@ const styles = StyleSheet.create({
 
   screen: {
     flex: 1,
-    backgroundColor: C.background,
+    backgroundColor: c.background,
   },
 
   header: {
-    backgroundColor: C.midnight,
+    backgroundColor: c.hero,
     paddingHorizontal: 22,
     paddingTop: 22,
     paddingBottom: 26,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: c.border,
+    overflow: 'hidden',
+    gap: 12,
   },
 
   headerTitle: {
-    color: C.white,
-    fontSize: 29,
+    color: c.text,
+    fontSize: 34,
     fontWeight: '800',
-    letterSpacing: -0.5,
+    letterSpacing: -1.2,
   },
 
   headerSubtitle: {
-    color: '#B8C1D1',
+    color: c.textSecondary,
     fontSize: 13,
     marginTop: 5,
   },
@@ -527,27 +708,27 @@ const styles = StyleSheet.create({
     minWidth: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: C.marigold,
+    backgroundColor: c.teal,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 7,
   },
 
   headerUnreadText: {
-    color: C.midnight,
+    color: c.black,
     fontWeight: '800',
     fontSize: 13,
   },
 
   demoSwitch: {
-    backgroundColor: '#273753',
+    backgroundColor: c.backgroundSelected,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
 
   demoSwitchText: {
-    color: C.white,
+    color: c.backgroundElement,
     fontWeight: '800',
     fontSize: 12,
   },
@@ -559,31 +740,32 @@ const styles = StyleSheet.create({
   },
 
   searchBox: {
-    height: 52,
+    height: 56,
     borderRadius: 16,
-    backgroundColor: C.white,
+    backgroundColor: c.backgroundElement,
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: c.border,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 15,
+    gap: 12,
   },
 
   searchSymbol: {
     fontSize: 26,
-    color: C.muted,
+    color: c.textSecondary,
     marginRight: 10,
   },
 
   searchInput: {
     flex: 1,
-    fontSize: 15,
-    color: C.midnight,
+    fontSize: 14,
+    color: c.text,
   },
 
   sectionHeading: {
     paddingHorizontal: 20,
-    paddingTop: 18,
+    paddingTop: 24,
     paddingBottom: 14,
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -592,47 +774,49 @@ const styles = StyleSheet.create({
   },
 
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 24,
     fontWeight: '800',
-    color: C.midnight,
+    color: c.text,
     flexShrink: 1,
+    letterSpacing: -0.6,
+    marginTop: 7,
   },
 
   sectionCount: {
     fontSize: 13,
     fontWeight: '700',
-    color: C.muted,
+    color: c.textSecondary,
   },
 
   conversationListContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingBottom: 28,
     flexGrow: 1,
   },
 
   conversationCard: {
-    backgroundColor: C.white,
-    borderRadius: 20,
-    padding: 17,
+    backgroundColor: c.backgroundElement,
+    borderRadius: 15,
+    padding: 14,
     marginBottom: 11,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: c.border,
   },
 
   avatar: {
     width: 54,
     height: 54,
     borderRadius: 27,
-    backgroundColor: C.midnight,
+    backgroundColor: c.teal,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 14,
   },
 
   avatarText: {
-    color: C.white,
+    color: c.black,
     fontSize: 17,
     fontWeight: '800',
   },
@@ -650,14 +834,14 @@ const styles = StyleSheet.create({
 
   conversationName: {
     flex: 1,
-    color: C.midnight,
+    color: c.text,
     fontSize: 16,
     fontWeight: '800',
     marginRight: 8,
   },
 
   listTime: {
-    color: C.muted,
+    color: c.textSecondary,
     fontSize: 11,
   },
 
@@ -669,13 +853,13 @@ const styles = StyleSheet.create({
 
   messagePreview: {
     flex: 1,
-    color: C.muted,
+    color: c.textSecondary,
     fontSize: 13,
     marginRight: 8,
   },
 
   unreadPreview: {
-    color: C.midnight,
+    color: c.text,
     fontWeight: '700',
   },
 
@@ -684,20 +868,20 @@ const styles = StyleSheet.create({
     height: 23,
     borderRadius: 12,
     paddingHorizontal: 5,
-    backgroundColor: C.marigold,
+    backgroundColor: c.red,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
   unreadBadgeText: {
-    color: C.midnight,
+    color: c.black,
     fontSize: 11,
     fontWeight: '800',
   },
 
   disconnectedTag: {
     alignSelf: 'flex-start',
-    backgroundColor: C.softGray,
+    backgroundColor: c.backgroundSelected,
     borderRadius: 7,
     paddingHorizontal: 9,
     paddingVertical: 4,
@@ -705,27 +889,30 @@ const styles = StyleSheet.create({
   },
 
   disconnectedTagText: {
-    color: C.muted,
+    color: c.textSecondary,
     fontSize: 10,
     fontWeight: '700',
   },
 
   chatHeader: {
-    backgroundColor: C.midnight,
+    backgroundColor: c.backgroundElement,
     paddingHorizontal: 16,
-    paddingVertical: 15,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: c.border,
   },
 
   backButton: {
     width: 38,
     alignItems: 'flex-start',
     justifyContent: 'center',
+    minHeight: 44,
   },
 
   backButtonText: {
-    color: C.white,
+    color: c.backgroundElement,
     fontSize: 36,
     lineHeight: 40,
   },
@@ -734,14 +921,14 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#31435E',
+    backgroundColor: c.teal,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
   },
 
   chatHeaderAvatarText: {
-    color: C.white,
+    color: c.black,
     fontWeight: '800',
     fontSize: 14,
   },
@@ -751,13 +938,13 @@ const styles = StyleSheet.create({
   },
 
   chatHeaderName: {
-    color: C.white,
+    color: c.text,
     fontSize: 18,
     fontWeight: '800',
   },
 
   chatHeaderSubtitle: {
-    color: '#CAD2DD',
+    color: c.textSecondary,
     fontSize: 12,
     marginTop: 4,
   },
@@ -765,13 +952,13 @@ const styles = StyleSheet.create({
   disconnectNotice: {
     marginHorizontal: 16,
     marginTop: 12,
-    backgroundColor: C.softYellow,
+    backgroundColor: c.dangerSoft,
     borderRadius: 12,
     padding: 13,
   },
 
   disconnectNoticeText: {
-    color: C.midnight,
+    color: c.danger,
     fontSize: 12,
     lineHeight: 18,
     textAlign: 'center',
@@ -797,25 +984,27 @@ const styles = StyleSheet.create({
   },
 
   messageRowOther: {
-    alignItems: 'flex-start',
+    alignItems: 'flex-end',
+    flexDirection: 'row',
+    gap: 8,
   },
 
   messageBubble: {
-    maxWidth: '82%',
+    maxWidth: '78%',
     paddingHorizontal: 15,
     paddingVertical: 12,
     borderRadius: 18,
   },
 
   bubbleMine: {
-    backgroundColor: C.midnight,
+    backgroundColor: c.lime,
     borderBottomRightRadius: 5,
   },
 
   bubbleOther: {
-    backgroundColor: C.white,
+    backgroundColor: c.backgroundElement,
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: c.border,
     borderBottomLeftRadius: 5,
   },
 
@@ -825,11 +1014,11 @@ const styles = StyleSheet.create({
   },
 
   messageBodyMine: {
-    color: C.white,
+    color: c.black,
   },
 
   messageBodyOther: {
-    color: C.midnight,
+    color: c.text,
   },
 
   messageMeta: {
@@ -841,24 +1030,24 @@ const styles = StyleSheet.create({
   },
 
   messageTime: {
-    color: C.muted,
+    color: c.textSecondary,
     fontSize: 10,
   },
 
   messageTimeMine: {
-    color: '#C6CFDD',
+    color: '#405653',
   },
 
   messageStatus: {
-    color: C.marigold,
+    color: '#8A2917',
     fontSize: 10,
     fontWeight: '700',
   },
 
   composerContainer: {
-    backgroundColor: C.white,
+    backgroundColor: c.backgroundElement,
     borderTopWidth: 1,
-    borderTopColor: C.border,
+    borderTopColor: c.border,
     paddingHorizontal: 15,
     paddingVertical: 12,
     flexDirection: 'row',
@@ -868,16 +1057,16 @@ const styles = StyleSheet.create({
 
   messageInput: {
     flex: 1,
-    backgroundColor: C.background,
-    borderRadius: 18,
+    backgroundColor: c.backgroundSelected,
+    borderRadius: 24,
     minHeight: 46,
     maxHeight: 115,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    color: C.midnight,
+    color: c.text,
     fontSize: 14,
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: c.border,
   },
 
   disabledInput: {
@@ -887,18 +1076,18 @@ const styles = StyleSheet.create({
   sendButton: {
     width: 46,
     height: 46,
-    borderRadius: 16,
-    backgroundColor: C.marigold,
+    borderRadius: 23,
+    backgroundColor: c.teal,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
   sendButtonDisabled: {
-    opacity: 0.4,
+    opacity: 0.7,
   },
 
   sendButtonText: {
-    color: C.midnight,
+    color: c.black,
     fontSize: 21,
     fontWeight: '800',
   },
@@ -926,13 +1115,13 @@ const styles = StyleSheet.create({
   emptyChatTitle: {
     fontSize: 19,
     fontWeight: '800',
-    color: C.midnight,
+    color: c.text,
     textAlign: 'center',
   },
 
   emptyChatDescription: {
     fontSize: 13,
-    color: C.muted,
+    color: c.textSecondary,
     textAlign: 'center',
     marginTop: 9,
     lineHeight: 20,

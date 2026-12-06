@@ -15,18 +15,19 @@ type PressScaleProps = Omit<PressableProps, 'style' | 'children'> & {
 // than press so the button springs back rather than snapping.
 export function PressScale({ style, containerStyle, children, disabled, onPressIn, onPressOut, ...rest }: PressScaleProps) {
   const scale = useSharedValue(1);
-  const pressed = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  // .get()/.set() instead of .value: the React Compiler treats hook values as read-only.
+  const pressed = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
   return (
     <Pressable
       accessibilityRole="button"
       style={containerStyle}
       disabled={disabled}
       onPressIn={(e) => {
-        scale.value = withTiming(0.97, { duration: 110, easing: EASE_OUT });
+        scale.set(withTiming(0.97, { duration: 110, easing: EASE_OUT }));
         onPressIn?.(e);
       }}
       onPressOut={(e) => {
-        scale.value = withTiming(1, { duration: 180, easing: EASE_OUT });
+        scale.set(withTiming(1, { duration: 180, easing: EASE_OUT }));
         onPressOut?.(e);
       }}
       {...rest}>

@@ -1,15 +1,13 @@
 
-export type FitnessLevel =
-  | 'Beginner'
-  | 'Intermediate'
-  | 'Advanced';
+import type {
+  FitnessLevel,
+  TrainingStyle,
+} from '@/types/user';
 
-export type TrainingStyle =
-  | 'Strength'
-  | 'Bodybuilding'
-  | 'Powerlifting'
-  | 'Cardio'
-  | 'Functional';
+export type {
+  FitnessLevel,
+  TrainingStyle,
+} from '@/types/user';
 
 export type TrainingDay =
   | 'Monday'
@@ -53,12 +51,10 @@ export type ConnectionStatus =
 
 export interface PartnerConnection {
   id: string;
-
   senderId: string;
   receiverId: string;
-
+  participantIds?: string[];
   status: ConnectionStatus;
-
   createdAt: number;
   updatedAt: number;
 }

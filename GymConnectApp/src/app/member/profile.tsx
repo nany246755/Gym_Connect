@@ -2,13 +2,14 @@ import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { ActivityIndicator, Image as RNImage, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Image as RNImage, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
 import { BottomSheet } from '@/components/bottom-sheet';
 import { MEMBER_TAB_BAR_SPACE, useHideMemberTabBar } from '@/components/member-tab-bar';
+import { PhotoPreview } from '@/components/photo-preview';
 import { PressScale } from '@/components/press-scale';
+import { PullCord } from '@/components/pull-cord';
 import { SportButton } from '@/components/sport-button';
 import { SportChip } from '@/components/sport-chip';
 import { SportSegmented } from '@/components/sport-segmented';
@@ -18,7 +19,9 @@ import { MaxContentWidth, SportFonts } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { isBranchOpen } from '@/logic/branchAvailability';
+import { buildTrainingEvent } from '@/logic/calendar';
 import { formatTime, initials, isLaterTime, memberSince, SCHEDULE_SLOTS, sessionLength } from '@/logic/profile';
+import { useGoogleCalendar } from '@/logic/use-google-calendar';
 import { useProfile } from '@/logic/use-profile';
 import type { Branch } from '@/types/branch';
 import { APPEARANCE_MODES } from '@/types/settings';
@@ -40,7 +43,9 @@ export default function ProfileScreen() {
   const scheme = useColorScheme();
   const insets = useSafeAreaInsets();
 
-  const [sheet, setSheet] = useState<'branch' | 'from' | 'to' | 'logout' | null>(null);
+  const [sheet, setSheet] = useState<'branch' | 'from' | 'to' | 'logout' | 'photo' | null>(null);
+  const [holdingCord, setHoldingCord] = useState(false); // trial pull cord: freezes scrolling while held
+  const [previewOpen, setPreviewOpen] = useState(false); // big profile photo view
   const timeScroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const {
@@ -56,9 +61,15 @@ export default function ProfileScreen() {
     setHomeBranch,
     setVisibleInSearch,
     pickAvatar,
+    takeAvatarPhoto,
+    removeAvatar,
+    photoNotice,
+    clearPhotoNotice,
+    openSettings,
     setAppearance,
     save,
     discard,
+    retry,
   } = useProfile();
 
   // The Save bar takes the nav bar's place while it shows.
@@ -67,19 +78,34 @@ export default function ProfileScreen() {
 
   const user = data.user;
 
+  // The schedule as one repeating Google Calendar event (null until days and a valid time are set).
+  const event =
+    user && isLaterTime(user.scheduleTo, user.scheduleFrom)
+      ? buildTrainingEvent(user, data.branches.find((b) => b.id === user.homeBranchId), new Date())
+      : null;
+  const calendar = useGoogleCalendar(event);
+
   if (loading || !user) {
     return (
       <View style={[styles.container, styles.centered, { backgroundColor: theme.sportBackground }]}>
         {loading ? (
           <ActivityIndicator color={theme.sportLime} />
         ) : (
-          <Text style={[styles.body, { color: theme.sportTextSecondary }]}>{error}</Text>
+          <View style={styles.loadFailed} accessibilityRole="alert">
+            <SymbolView name={Icons.warning} size={34} tintColor={theme.sportRed} />
+            <Text style={[styles.body, styles.center, { color: theme.sportText }]}>{error}</Text>
+            <SportButton icon={Icons.reset} title="Try again" onPress={retry} />
+          </View>
         )}
       </View>
     );
   }
 
   const { errors } = data;
+  const openPhotoSheet = () => {
+    clearPhotoNotice();
+    setSheet('photo');
+  };
   const branch = data.branches.find((b) => b.id === user.homeBranchId);
   const pickingTime = sheet === 'from' || sheet === 'to';
   const selectedSlot = sheet === 'from' ? user.scheduleFrom : user.scheduleTo;
@@ -99,6 +125,8 @@ export default function ProfileScreen() {
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
 
       <ScrollView
+        scrollEnabled={!holdingCord} // the page stays put while the pull cord is held
+        bounces={!holdingCord}
         contentContainerStyle={{
           paddingBottom: (showSaveBar ? SAVE_BAR_SPACE : MEMBER_TAB_BAR_SPACE) + insets.bottom,
         }}>
@@ -109,27 +137,54 @@ export default function ProfileScreen() {
           </View>
         </View>
 
+        {/* Trial feature: pull cord that flips Light/Dark. To remove, delete this block and components/pull-cord.tsx. */}
+        <View style={styles.pullCord}>
+          <PullCord
+            length={insets.top + 40}
+            isDark={scheme === 'dark'}
+            onToggle={() => setAppearance(scheme === 'dark' ? 'Light' : 'Dark')}
+            onHoldChange={setHoldingCord}
+          />
+        </View>
+
         {/* Athlete card */}
         <View style={[styles.inner, { paddingTop: insets.top + 20 }]}>
           <Text style={[styles.brand, { color: theme.sportBrand }]}>GYM CONNECT</Text>
           {theme.sportBrand !== theme.sportLime && <View style={[styles.brandBar, { backgroundColor: theme.sportLime }]} />}
 
           <Animated.View entering={enter(0)} style={styles.athlete}>
-            <PressScale
-              onPress={pickAvatar}
-              accessibilityLabel="Change profile photo"
-              style={[styles.avatarRing, { borderColor: theme.sportLime }]}>
-              <View style={[styles.avatar, { backgroundColor: theme.sportSurface }]}>
-                {user.avatarUrl ? (
-                  <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} contentFit="cover" />
-                ) : (
-                  <Text style={[styles.avatarInitials, { color: theme.sportText }]}>{initials(user.fullName)}</Text>
-                )}
-              </View>
-              <View style={[styles.cameraBadge, { backgroundColor: theme.sportLime, borderColor: theme.sportBackground }]}>
+            {/* Tap the photo (or hold it for 2 s) to see it bigger; the camera badge changes it.
+                With no photo yet there's nothing to preview, so a tap opens the photo options instead. */}
+            <View style={styles.avatarWrap}>
+              <PressScale
+                onPress={user.avatarUrl ? () => setPreviewOpen(true) : openPhotoSheet}
+                onLongPress={user.avatarUrl ? () => setPreviewOpen(true) : undefined}
+                delayLongPress={2000}
+                accessibilityLabel={user.avatarUrl ? 'View profile photo' : 'Add profile photo'}
+                style={[styles.avatarRing, { borderColor: theme.sportLime }]}>
+                <View style={[styles.avatar, { backgroundColor: theme.sportSurface }]}>
+                  {user.avatarUrl ? (
+                    <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} contentFit="cover" />
+                  ) : (
+                    <Text style={[styles.avatarInitials, { color: theme.sportText }]}>{initials(user.fullName)}</Text>
+                  )}
+                </View>
+              </PressScale>
+              <Pressable
+                onPress={openPhotoSheet}
+                accessibilityRole="button"
+                accessibilityLabel="Change profile photo"
+                hitSlop={6}
+                style={[styles.cameraBadge, { backgroundColor: theme.sportLime, borderColor: theme.sportBackground }]}>
                 <SymbolView name={Icons.camera} size={16} tintColor={theme.sportOnLime} />
-              </View>
-            </PressScale>
+              </Pressable>
+            </View>
+            <PhotoPreview
+              uri={user.avatarUrl}
+              visible={previewOpen}
+              onClose={() => setPreviewOpen(false)}
+              label={`${user.fullName}'s profile photo`}
+            />
 
             <View style={styles.flex}>
               <Text style={[styles.name, { color: theme.sportText }]} numberOfLines={2}>
@@ -226,7 +281,8 @@ export default function ProfileScreen() {
                 <PressScale
                   key={key}
                   accessibilityLabel={`${label} ${formatTime(value)}, change`}
-                  onPress={() => setSheet(key)}
+                  // With no start time yet, every end time would be greyed out, so pick the start first.
+                  onPress={() => setSheet(key === 'to' && !user.scheduleFrom ? 'from' : key)}
                   containerStyle={styles.flex}
                   style={[
                     styles.timeBox,
@@ -244,6 +300,61 @@ export default function ProfileScreen() {
               ))}
             </View>
             <FieldError message={errors.scheduleDays ?? errors.scheduleTime} />
+
+            {/* Google Calendar: the schedule as a weekly repeating event. */}
+            <View style={[styles.divider, styles.calendar, { borderColor: theme.sportBorder }]}>
+              {calendar.state === 'synced' ? (
+                <View style={styles.row} accessibilityRole="alert">
+                  <View style={[styles.checkBadge, { backgroundColor: theme.sportLime }]}>
+                    <SymbolView name={Icons.check} size={16} tintColor={theme.sportOnLime} />
+                  </View>
+                  <Text style={[styles.bodyBold, styles.flex, { color: theme.sportText }]}>In your Google Calendar</Text>
+                  {/* Sync re-saves the event and clears any old copies the app lost track of. */}
+                  <SportButton
+                    variant="outline"
+                    icon={Icons.reset}
+                    title={calendar.working ? '…' : 'Sync'}
+                    accessibilityLabel="Sync Google Calendar and remove old copies"
+                    disabled={calendar.working}
+                    onPress={calendar.save}
+                  />
+                  <SportButton variant="outline" title="Open" onPress={calendar.openEvent} />
+                </View>
+              ) : calendar.state === 'outdated' ? (
+                <>
+                  <View style={styles.row}>
+                    <SymbolView name={Icons.warning} size={18} tintColor={theme.sportText} />
+                    <Text style={[styles.bodyBold, styles.flex, { color: theme.sportText }]}>
+                      Your schedule changed since you added it
+                    </Text>
+                  </View>
+                  <SportButton
+                    icon={Icons.reset}
+                    title={calendar.working ? 'Updating…' : 'Update Google Calendar'}
+                    disabled={calendar.working}
+                    onPress={calendar.save}
+                  />
+                </>
+              ) : (
+                <SportButton
+                  variant="outline"
+                  icon={Icons.schedule}
+                  title={calendar.working ? 'Adding…' : 'Add to Google Calendar'}
+                  disabled={calendar.working}
+                  onPress={calendar.save}
+                />
+              )}
+              <Text style={[styles.small, { color: theme.sportTextSecondary }]}>
+                {calendar.note
+                  ? calendar.note
+                  : calendar.opened
+                  ? 'Google Calendar opened. Tap Save there to keep your schedule.'
+                  : data.dirty
+                    ? 'Uses the schedule shown above, even before you save.'
+                    : 'Repeats every week on your training days.'}
+              </Text>
+              <FieldError message={calendar.message ?? undefined} />
+            </View>
           </Section>
 
           {/* Home branch */}
@@ -288,7 +399,8 @@ export default function ProfileScreen() {
             />
           </Section>
 
-          {error && (
+          {/* While there are unsaved changes the Save bar shows the error instead. */}
+          {error && !data.dirty && (
             <Text style={[styles.body, styles.center, { color: theme.sportRed }]} accessibilityRole="alert">
               {error}
             </Text>
@@ -313,9 +425,14 @@ export default function ProfileScreen() {
           ]}>
           {data.dirty ? (
             <>
-              <View style={[styles.row, styles.flex]}>
+              {/* A failed save explains itself here, where the member is looking. */}
+              <View style={[styles.row, styles.flex]} accessibilityRole={error ? 'alert' : undefined}>
                 <View style={[styles.unsavedDot, { backgroundColor: theme.sportRed }]} />
-                <Text style={[styles.bodyBold, { color: theme.sportText }]}>Unsaved changes</Text>
+                <Text
+                  style={[error ? styles.small : styles.bodyBold, styles.flex, { color: error ? theme.sportRed : theme.sportText }]}
+                  numberOfLines={3}>
+                  {error ?? 'Unsaved changes'}
+                </Text>
               </View>
               <PressScale
                 accessibilityLabel="Discard changes"
@@ -404,9 +521,51 @@ export default function ProfileScreen() {
                   setSheet(null);
                 }
               }}
-              style={styles.slot}
+              containerStyle={styles.slot}
+              style={styles.slotChip}
             />
           ))}
+        </View>
+      </BottomSheet>
+      {/* Profile photo: camera or gallery. They open on top of this sheet (iOS can't show them while it closes). */}
+      <BottomSheet sport visible={sheet === 'photo'} title="Profile photo" onClose={() => setSheet(null)}>
+        <View style={styles.photoActions}>
+          <SportButton
+            title="Take photo"
+            icon={Icons.camera}
+            onPress={async () => {
+              if (await takeAvatarPhoto()) setSheet(null);
+            }}
+          />
+          <SportButton
+            title="Choose from gallery"
+            icon={Icons.gallery}
+            variant="outline"
+            onPress={async () => {
+              await pickAvatar();
+              setSheet(null);
+            }}
+          />
+          {user.avatarUrl && (
+            <SportButton
+              title="Remove photo"
+              icon={Icons.remove}
+              variant="dangerOutline"
+              onPress={() => {
+                removeAvatar();
+                setSheet(null);
+              }}
+            />
+          )}
+          {photoNotice && (
+            <View style={styles.photoNotice} accessibilityRole="alert">
+              <Text style={[styles.small, { color: theme.sportText }]}>{photoNotice.message}</Text>
+              {photoNotice.canOpenSettings && <SportButton title="Open settings" variant="outline" onPress={openSettings} />}
+            </View>
+          )}
+          <Text style={[styles.small, { color: theme.sportTextSecondary }]}>
+            Your photo is saved on this phone when you press Save. Other members see your initials.
+          </Text>
         </View>
       </BottomSheet>
       <BottomSheet sport visible={sheet === 'logout'} title="Sign out of Gym Connect?" onClose={() => setSheet(null)}>
@@ -435,7 +594,7 @@ function Section({ step, icon, title, children }: { step: number; icon: IconName
       entering={enter(step)}
       style={[styles.card, { backgroundColor: theme.sportSurface, borderColor: theme.sportBorder }]}>
       <View style={styles.row}>
-        <View style={[styles.cardIcon, { backgroundColor: theme.sportLime }]}>
+        <View style={[styles.cardIcon, { backgroundColor: theme.sportRed }]}>
           <SymbolView name={icon} size={20} tintColor={theme.sportOnLime} />
         </View>
         <Text style={[styles.cardTitle, { color: theme.sportText }]}>{title}</Text>
@@ -495,6 +654,9 @@ const styles = StyleSheet.create({
   centered: { alignItems: 'center', justifyContent: 'center' },
   flex: { flex: 1 },
   center: { textAlign: 'center' },
+  pullCord: { position: 'absolute', top: 0, right: 16, zIndex: 2 },
+  photoActions: { gap: 12 },
+  photoNotice: { gap: 12, paddingTop: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   inner: { width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', paddingHorizontal: 20 },
@@ -506,6 +668,7 @@ const styles = StyleSheet.create({
   brandBar: { width: 34, height: 4, borderRadius: 2, marginTop: 2 },
 
   athlete: { flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: 24 },
+  avatarWrap: { width: AVATAR_SIZE, height: AVATAR_SIZE },
   avatarRing: { width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_SIZE / 2, borderWidth: 3, padding: 4 },
   avatar: { flex: 1, borderRadius: AVATAR_SIZE / 2, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarImage: { width: '100%', height: '100%' },
@@ -555,9 +718,11 @@ const styles = StyleSheet.create({
   status: { paddingHorizontal: 8, paddingVertical: 1, borderRadius: 999 },
   statusText: { fontFamily: SportFonts.bodyBold, fontSize: 13 },
   divider: { borderTopWidth: 1, paddingTop: 14 },
+  calendar: { gap: 8 },
 
   saveBar: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, paddingTop: 16, paddingHorizontal: 20 },
   unsavedDot: { width: 10, height: 10, borderRadius: 5 },
+  loadFailed: { alignItems: 'center', gap: 14, paddingHorizontal: 32 },
   barButton: { minHeight: 48, paddingHorizontal: 20, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   barOutline: { borderWidth: 1.5 },
   barButtonText: { fontFamily: SportFonts.heading, fontSize: 18 },
@@ -565,5 +730,6 @@ const styles = StyleSheet.create({
   savedRow: { flex: 1, justifyContent: 'center', minHeight: 48 },
   checkBadge: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
 
-  slot: { width: '31%', paddingHorizontal: 0 },
+  slot: { width: '31%' }, // on the pressable itself: a % width on the inner box collapses on phones
+  slotChip: { paddingHorizontal: 0 },
 });
