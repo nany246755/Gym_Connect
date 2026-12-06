@@ -1,0 +1,13 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const Module = require('node:module');
+const filename = path.resolve(__dirname, '../src/logic/branch-distance.ts');
+const mod = new Module(filename, module);
+mod._compile(ts.transpileModule(fs.readFileSync(filename,'utf8'), { compilerOptions:{module:ts.ModuleKind.CommonJS} }).outputText, filename);
+const { distanceKm, hasCoordinates } = mod.exports;
+test('branch distance: identical coordinates have zero distance',()=>assert.equal(distanceKm({latitude:30,longitude:31},{latitude:30,longitude:31}),0));
+test('branch distance: one degree on equator is about 111 km',()=>assert.ok(Math.abs(distanceKm({latitude:0,longitude:0},{latitude:0,longitude:1})-111.195)<0.1));
+test('branch coordinates reject missing and invalid values',()=>{assert.equal(hasCoordinates({latitude:null,longitude:31}),false);assert.equal(hasCoordinates({latitude:91,longitude:31}),false);assert.equal(hasCoordinates({latitude:30,longitude:31}),true);});

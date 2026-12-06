@@ -1,14 +1,14 @@
 
 import { initializeApp, getApp, getApps } from "firebase/app";
-import {
-  getAuth,
-  initializeAuth,
-  getReactNativePersistence,
-  type Auth,
-} from "firebase/auth";
+import * as FirebaseAuth from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
+
+// The Firebase web and native entry points each provide their own persistence adapter.
+const platformAuth = FirebaseAuth as typeof FirebaseAuth & {
+  browserLocalPersistence: FirebaseAuth.Persistence;
+};
 
 // Firebase configuration
 const firebaseConfig = {
@@ -32,21 +32,21 @@ const app = getApps().length === 0
   : getApp();
 
 // Initialize Authentication
-function createAuth(): Auth {
+function createAuth(): FirebaseAuth.Auth {
   if (Platform.OS === "web") {
-    return getAuth(app);
+    return FirebaseAuth.getAuth(app);
   }
 
   try {
-    return initializeAuth(app, {
-      persistence: getReactNativePersistence(AsyncStorage),
+    return FirebaseAuth.initializeAuth(app, {
+      persistence: platformAuth.getReactNativePersistence(AsyncStorage),
     });
   } catch (error) {
     if (
       (error as { code?: string }).code ===
       "auth/already-initialized"
     ) {
-      return getAuth(app);
+      return FirebaseAuth.getAuth(app);
     }
 
     throw error;
@@ -55,6 +55,15 @@ function createAuth(): Auth {
 
 // Export Authentication
 export const auth = createAuth();
+
+// Remember Me stores only the Firebase session, never the password.
+export function setSessionPersistence(remember: boolean): Promise<void> {
+  if (!remember) return FirebaseAuth.setPersistence(auth, FirebaseAuth.inMemoryPersistence);
+  if (Platform.OS === "web") {
+    return FirebaseAuth.setPersistence(auth, platformAuth.browserLocalPersistence);
+  }
+  return FirebaseAuth.setPersistence(auth, platformAuth.getReactNativePersistence(AsyncStorage));
+}
 
 // Export Firestore database
 export const db = getFirestore(app);

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, ScrollView } from 'react-native';
 import { router } from 'expo-router';
-import { findEquipmentAlternatives, type EquipmentAlternative } from '@/logic/equipment-alternatives';
-import { getEquipment, listEquipment, updateEquipmentUsage, watchEquipmentItem } from '@/services/equipment-service';
+import { findEquipmentAlternatives, matchExternalExercises } from '@/logic/equipment-alternatives';
+import { fetchAlternativeExercises } from '@/services/exercise-api-service';
+import type { ExternalExercise } from '@/types/exercise';
+import { getEquipment, watchConfirmedEquipment, updateEquipmentUsage, watchEquipmentItem } from '@/services/equipment-service';
 import { submitEquipmentReport, type ReportableEquipmentStatus } from '@/services/equipment-report-service';
 import { useBranch } from '@/context/BranchContext';
 import { useSavedProfile } from '@/hooks/use-saved-profile';
@@ -14,10 +16,16 @@ function isReportableStatus(status: EquipmentStatus): status is ReportableEquipm
   return status === 'Available' || status === 'Occupied' || status === 'AvailableSoon';
 }
 
+type AlternativeInventory = {
+  key: string;
+  items: Equipment[];
+  error: string | null;
+};
+
 export function useEquipmentDetails(id: string) {
   const profile = useSavedProfile();
   const {activeCheckIn}=useBranch();
-  const [queue,setQueue]=useState<WaitlistEntry[]>([]);
+  const [queue,setQueue]=useState<{ key: string; entries: WaitlistEntry[] } | null>(null);
   const [usageBusy,setUsageBusy]=useState(false);
   const [usageError,setUsageError]=useState<string|null>(null);
   // Correct ScrollView instance type.
@@ -28,6 +36,7 @@ export function useEquipmentDetails(id: string) {
 
   // Used to discard results from outdated requests.
   const alternativeRequestRef = useRef(0);
+  const exerciseAbortRef = useRef<AbortController | null>(null);
 
   const [equipment, setEquipment] =
     useState<Equipment | null>(null);
@@ -55,8 +64,9 @@ export function useEquipmentDetails(id: string) {
     useState(false);
 
   // NEW: Alternatives state.
-  const [alternatives, setAlternatives] =
-    useState<EquipmentAlternative[]>([]);
+  const [externalExercises, setExternalExercises] = useState<ExternalExercise[]>([]);
+  const [alternativeInventory, setAlternativeInventory] = useState<AlternativeInventory | null>(null);
+  const [inventoryReload, setInventoryReload] = useState(0);
 
   const [
     alternativesVisible,
@@ -109,7 +119,8 @@ export function useEquipmentDetails(id: string) {
       // NEW: Reset alternatives for a different machine.
       alternativeRequestRef.current += 1;
 
-      setAlternatives([]);
+      setExternalExercises([]);
+      setAlternativeInventory(null);
       setAlternativesVisible(false);
       setAlternativesLoading(false);
       setAlternativesError(null);
@@ -155,14 +166,26 @@ export function useEquipmentDetails(id: string) {
     return () => {
       active = false;
       alternativeRequestRef.current += 1;
+      exerciseAbortRef.current?.abort();
     };
-  }, [id]);
+  }, [id, profile.id]);
 
   useEffect(()=>{if(!id)return;return watchEquipmentItem(id,item=>{if(item)setEquipment(item);else{setEquipment(null);setError('Equipment not found.');}},()=>setError('Could not refresh equipment.'));},[id]);
   const atBranch=!!equipment&&activeCheckIn?.branchId===equipment.branchId;
   const queueBranch=equipment?.branchId;
-  useEffect(()=>{setQueue([]);if(!id||!atBranch||!queueBranch)return;return watchWaitlist(id,queueBranch,setQueue,()=>setUsageError('Could not load the waiting list.'));},[id,atBranch,queueBranch]);
-  const queuePosition=queue.findIndex(e=>e.userId===profile.id)+1;
+  const queueKey = JSON.stringify([id, queueBranch, profile.id, activeCheckIn?.checkedInAt]);
+  useEffect(() => {
+    if (!id || !atBranch || !queueBranch) return;
+    let active = true;
+    const stop = watchWaitlist(id, queueBranch, entries => {
+      if (active) setQueue({ key: queueKey, entries });
+    }, () => {
+      if (active) setUsageError('Could not load the waiting list.');
+    });
+    return () => { active = false; stop(); };
+  }, [id, atBranch, queueBranch, queueKey]);
+  const queuePosition = atBranch && queue?.key === queueKey
+    ? queue.entries.findIndex(entry => entry.userId === profile.id) + 1 : 0;
   const usageActions=equipment?getAllowedEquipmentActions(equipment,profile.id).filter(action=>atBranch||action==='finish'):[];
   const canJoinQueue=atBranch&&!!equipment&&['Occupied','AvailableSoon'].includes(equipment.status)&&equipment.occupiedBy!==profile.id;
   const performUsage=async(action:EquipmentUsageAction)=>{if(!equipment||usageBusy)return;setUsageBusy(true);setUsageError(null);try{const updated=await updateEquipmentUsage(equipment.id,action);setEquipment(updated);if(action==='start'&&queuePosition)await leaveWaitlist(equipment.id);}catch(e){setUsageError(e instanceof Error?e.message:'Could not update equipment.');}finally{setUsageBusy(false);}};
@@ -225,76 +248,63 @@ export function useEquipmentDetails(id: string) {
     }
   };
 
-  // NEW: Load alternatives using actual branch equipment.
+  // Keep the live inventory separate from the external catalogue. Only the
+  // catalogue is fetched on demand; availability stays subscribed while visible.
+  const alternativeBranchId = equipment?.branchId;
+  const inventoryKey = JSON.stringify([id, profile.id, alternativeBranchId, inventoryReload]);
+  const currentInventory = alternativeInventory?.key === inventoryKey ? alternativeInventory : null;
+  const inventoryLoading = alternativesVisible && !!alternativeBranchId && !currentInventory;
+  const inventoryError = currentInventory?.error ?? null;
+
+  useEffect(() => {
+    if (!alternativesVisible || !alternativeBranchId) return;
+    let active = true;
+    const publish = (items: Equipment[], error: string | null) => {
+      if (active) setAlternativeInventory({ key: inventoryKey, items, error });
+    };
+    const timer = setTimeout(() => {
+      publish([], 'Could not confirm branch equipment. Tap Find alternatives to retry.');
+    }, 15000);
+    const unsubscribe = watchConfirmedEquipment(alternativeBranchId, items => {
+      clearTimeout(timer);
+      if (items === null) {
+        publish([], 'Branch availability cannot be confirmed until Firestore reconnects.');
+        return;
+      }
+      publish(items, null);
+    }, () => {
+      clearTimeout(timer);
+      publish([], 'Could not load branch equipment. Tap Find alternatives to retry.');
+    });
+    return () => { active = false; clearTimeout(timer); unsubscribe(); };
+  }, [alternativesVisible, alternativeBranchId, inventoryKey]);
+
+  const alternatives = equipment && currentInventory && !inventoryError && !alternativesError
+    ? matchExternalExercises(equipment, currentInventory.items, externalExercises) : [];
+  const localAlternatives = equipment && currentInventory && !inventoryError && alternativesError
+    ? findEquipmentAlternatives(equipment, currentInventory.items, 5) : [];
+
   const findAlternatives = async () => {
-    if (!equipment || alternativesLoading) {
-      return;
-    }
-
+    if (!equipment || alternativesLoading) return;
     Keyboard.dismiss();
-
-    const requestId =
-      ++alternativeRequestRef.current;
-
+    const requestId = ++alternativeRequestRef.current;
+    exerciseAbortRef.current?.abort();
+    const controller = new AbortController();
+    exerciseAbortRef.current = controller;
     setAlternativesVisible(true);
     setAlternativesLoading(true);
     setAlternativesError(null);
-    setAlternatives([]);
-
+    setExternalExercises([]);
+    setInventoryReload(value => value + 1);
     try {
-      // Always read the current saved branch inventory.
-      const branchEquipment = await listEquipment(
-        equipment.branchId
-      );
-
-      // Ensure this search still belongs to the
-      // currently displayed equipment.
-      if (
-        requestId !== alternativeRequestRef.current
-      ) {
-        return;
+      const results = await fetchAlternativeExercises(equipment, controller.signal);
+      if (requestId === alternativeRequestRef.current) setExternalExercises(results);
+    } catch {
+      if (requestId === alternativeRequestRef.current) {
+        setAlternativesError('Could not reach the wger exercise database. Try again or use local equipment suggestions below.');
       }
-
-      const latestEquipment = branchEquipment.find(
-        (item) => item.id === equipment.id
-      );
-
-      if (!latestEquipment) {
-        throw new Error(
-          'This equipment is no longer available in the branch inventory.'
-        );
-      }
-
-      // Refresh the displayed official status if
-      // Admin changed it before this search.
-      setEquipment(latestEquipment);
-
-      // Reuse the matching logic from Step 6A.
-      const matches = findEquipmentAlternatives(
-        latestEquipment,
-        branchEquipment,
-        5
-      );
-
-      setAlternatives(matches);
-    } catch (cause) {
-      if (
-        requestId !== alternativeRequestRef.current
-      ) {
-        return;
-      }
-
-      setAlternativesError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not find alternatives. Please try again.'
-      );
     } finally {
-      if (
-        requestId === alternativeRequestRef.current
-      ) {
-        setAlternativesLoading(false);
-      }
+      if (requestId === alternativeRequestRef.current) setAlternativesLoading(false);
     }
   };
 
@@ -322,8 +332,10 @@ export function useEquipmentDetails(id: string) {
     submitError,
     reportSaved,
     alternatives,
+    localAlternatives,
+    inventoryError,
     alternativesVisible,
-    alternativesLoading,
+    alternativesLoading: alternativesLoading || inventoryLoading,
     alternativesError,
     goBack,
     chooseStatus,

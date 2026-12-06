@@ -7,7 +7,7 @@ import {
 } from 'react';
 
 import { MUSCLE_LABEL } from '@/logic/equipment';
-import { getBranches } from '@/services/branch-service';
+import { watchBranchName } from '@/services/branch-service';
 import { watchEquipment } from '@/services/equipment-service';
 import type { Equipment } from '@/types/equipment';
 
@@ -24,156 +24,107 @@ const ZONE_ORDER = [
   'Free weights',
 ];
 
-// NEW: Remember filters during the current app session.
-// This survives unmounting and remounting the Equipment screen.
-// It does not permanently save preferences to AsyncStorage.
+// Filters are a temporary convenience, not shared inventory or a persisted preference.
+// Scope them to the signed-in member and branch so another account cannot inherit them.
 type EquipmentFilters = {
-  branchId: string | null;
+  key: string;
   selectedZone: string;
   searchQuery: string;
 };
 
 let savedFilters: EquipmentFilters | null = null;
 
-function getInitialFilters(
-  branchId: string | null
-): EquipmentFilters {
-  if (
-    branchId &&
-    savedFilters?.branchId === branchId
-  ) {
-    return savedFilters;
-  }
+function getInitialFilters(key: string): EquipmentFilters {
+  return savedFilters?.key === key
+    ? savedFilters
+    : { key, selectedZone: 'All', searchQuery: '' };
+}
 
+type EquipmentLoad = {
+  key: string;
+  equipment: Equipment[];
+  branchName: string;
+  branchReady: boolean;
+  equipmentReady: boolean;
+  branchError: string | null;
+  equipmentError: string | null;
+};
+
+function initialLoad(key: string, hasBranch: boolean): EquipmentLoad {
   return {
-    branchId,
-    selectedZone: 'All',
-    searchQuery: '',
+    key, equipment: [], branchName: '',
+    branchReady: !hasBranch, equipmentReady: !hasBranch,
+    branchError: null, equipmentError: null,
   };
 }
 
-export function useMemberEquipment(
-  branchId: string | null
-) {
-  const [equipment, setEquipment] = useState<Equipment[]>([]);
-  const [branchName, setBranchName] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+export function useMemberEquipment(branchId: string | null, memberId: string) {
+  const filterKey = JSON.stringify([memberId, branchId]);
+  const [reload, setReload] = useState(0);
+  const loadKey = JSON.stringify([memberId, branchId, reload]);
+  const [load, setLoad] = useState(() => initialLoad(loadKey, !!branchId));
+  const retry = useCallback(() => setReload(n => n + 1), []);
+  // Show fresh loading state on retry, branch changes, and account changes.
+  const current = load.key === loadKey ? load : initialLoad(loadKey, !!branchId);
+  const { equipment, branchName } = current;
+  const error = current.branchError ?? current.equipmentError;
+  const loading = !error && (!current.branchReady || !current.equipmentReady);
 
-  // NEW: Search and category are managed together.
-  const [filters, setFilters] = useState<EquipmentFilters>(
-    () => getInitialFilters(branchId)
-  );
+  const [filters, setFilters] = useState(() => getInitialFilters(filterKey));
+  const currentFilters = filters.key === filterKey ? filters : getInitialFilters(filterKey);
+  const { searchQuery, selectedZone } = currentFilters;
 
-  const [previousBranchId, setPreviousBranchId] = useState(branchId);
-  if (branchId !== previousBranchId) {
-    setPreviousBranchId(branchId);
-    const next = getInitialFilters(branchId);
+  const setSearchQuery = useCallback((value: string) => {
+    const next = { ...getInitialFilters(filterKey), searchQuery: value };
+    if (branchId) savedFilters = next;
     setFilters(next);
-  }
+  }, [filterKey, branchId]);
 
-  // Prevent an old branch's filters from being displayed
-  // during the render immediately after a branch change.
-  const currentFilters =
-    filters.branchId === branchId
-      ? filters
-      : getInitialFilters(branchId);
+  const setSelectedZone = useCallback((value: string) => {
+    const next = { ...getInitialFilters(filterKey), selectedZone: value };
+    if (branchId) savedFilters = next;
+    setFilters(next);
+  }, [filterKey, branchId]);
 
-  const searchQuery = currentFilters.searchQuery;
-  const selectedZone = currentFilters.selectedZone;
+  // Both listeners must resolve before presenting the inventory as loaded.
+  // Stop listening on blur, branch changes, retry, or account changes.
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    const stops: (() => void)[] = [];
+    setLoad(initialLoad(loadKey, !!branchId));
+    if (!branchId) return () => { active = false; };
 
-  // NEW: Remember search immediately when the user types.
-  const setSearchQuery = useCallback(
-    (value: string) => {
-      const current = getInitialFilters(branchId);
+    const update = (patch: Partial<EquipmentLoad>) => {
+      if (active) setLoad(previous => previous.key === loadKey
+        ? { ...previous, ...patch } : previous);
+    };
+    const branchFailed = () => update({
+      branchReady: true, branchName: '',
+      branchError: 'Could not load the selected gym branch. Please retry.',
+    });
+    const equipmentFailed = () => update({
+      equipmentReady: true, equipment: [],
+      equipmentError: 'Could not load branch equipment. Please retry.',
+    });
 
-      const next: EquipmentFilters = {
-        ...current,
-        searchQuery: value,
-      };
+    try {
+      stops.push(watchBranchName(branchId, name => update({
+        branchName: name ?? '', branchReady: true,
+        branchError: name ? null : 'The selected gym branch could not be found.',
+      }), branchFailed));
+    } catch { branchFailed(); }
 
-      if (branchId) {
-        savedFilters = next;
-      }
+    try {
+      stops.push(watchEquipment(branchId, items => update({
+        equipment: items, equipmentReady: true, equipmentError: null,
+      }), equipmentFailed));
+    } catch { equipmentFailed(); }
 
-      setFilters(next);
-    },
-    [branchId]
-  );
-
-  // NEW: Remember the selected equipment category.
-  const setSelectedZone = useCallback(
-    (value: string) => {
-      const current = getInitialFilters(branchId);
-
-      const next: EquipmentFilters = {
-        ...current,
-        selectedZone: value,
-      };
-
-      if (branchId) {
-        savedFilters = next;
-      }
-
-      setFilters(next);
-    },
-    [branchId]
-  );
-
-  // Reload equipment whenever the screen gains focus.
-  // This preserves the working refresh behavior from Step 9D.
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-
-      if (!branchId) {
-        setEquipment([]);
-        setBranchName('');
-        setLoading(false);
-        setError(null);
-
-        return () => {
-          active = false;
-        };
-      }
-
-      setLoading(true);
-      setError(null);
-
-      getBranches()
-        .then((branches) => {
-          if (!active) return;
-
-          const selectedBranch = branches.find(
-            (branch) => branch.id === branchId
-          );
-
-          setBranchName(
-            selectedBranch?.name ?? 'Unknown branch'
-          );
-
-
-        })
-        .catch(() => {
-          if (!active) return;
-
-          setEquipment([]);
-          setError('Could not load branch equipment.');
-        })
-        .finally(() => {
-          if (active) {
-            setLoading(false);
-          }
-        });
-
-      const stop = watchEquipment(branchId, items => { if (active) {setEquipment(items);setLoading(false);} }, () => {if(active){setError('Could not load branch equipment.');setLoading(false);}});
-      // Ignore outdated loads when the screen loses focus.
-      return () => {
-        active = false;
-        stop();
-      };
-    }, [branchId])
-  );
+    return () => {
+      active = false;
+      stops.forEach(stop => stop());
+    };
+  }, [branchId, loadKey]));
 
   // Group equipment by zone.
   const equipmentZones = useMemo<EquipmentZone[]>(() => {
@@ -272,5 +223,6 @@ export function useMemberEquipment(
     branchName,
     loading,
     error,
+    retry,
   };
 }

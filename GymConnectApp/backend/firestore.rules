@@ -51,8 +51,24 @@ service cloud.firestore {
       let v = get(visitPath(oldId)).data;
       return oldId is string && newId == null && v.userId == uid() && v.status == 'active' && getAfter(visitPath(oldId)).data.status == 'completed' && countMoves(v.branchId,-1);
     }
+    // Public registration: self only, member role only, and safe initial values.
+    // Both matching documents must be created together in one atomic operation.
+    function newMember(d) {
+      return d.keys().hasOnly(['fullName','email','role','avatarUrl','homeBranchId','fitnessLevel','trainingStyles','scheduleDays','scheduleFrom','scheduleTo','visibleInSearch','activeCheckInId','createdAt','updatedAt']) &&
+        text(d.fullName,50) && d.email is string && d.email == request.auth.token.email && d.role == 'member' &&
+        d.avatarUrl == null && d.homeBranchId == 'branch-001' && exists(branchPath(d.homeBranchId)) &&
+        d.fitnessLevel == 'Beginner' && d.trainingStyles == [] && d.scheduleDays == [] &&
+        d.scheduleFrom == '' && d.scheduleTo == '' && d.visibleInSearch == false && d.activeCheckInId == null &&
+        d.createdAt == request.time && d.updatedAt == request.time;
+    }
+    function newPublicProfile(p,u) {
+      return p.keys().hasOnly(['name','photoUrl','branchId','fitnessLevel','trainingStyles','scheduleDays','scheduleFrom','scheduleTo','bio','discoverable']) &&
+        matchingProfile(u,p) && p.bio == '';
+    }
     match /users/{id} {
       allow get: if self(id);
+      allow create: if self(id) && newMember(request.resource.data) && !exists(profilePath(id)) &&
+        newPublicProfile(getAfter(profilePath(id)).data,request.resource.data);
       allow update: if self(id) && member() && request.resource.data.updatedAt == request.time && (
         (changed(['fullName','avatarUrl','fitnessLevel','trainingStyles','scheduleDays','scheduleFrom','scheduleTo','homeBranchId','visibleInSearch','updatedAt']) && validProfile(request.resource.data) && matchingProfile(request.resource.data,getAfter(profilePath(id)).data)) ||
         (changed(['activeCheckInId','updatedAt']) && ((resource.data.activeCheckInId == null && request.resource.data.activeCheckInId is string && startsVisit(resource.data.activeCheckInId,request.resource.data.activeCheckInId)) || (resource.data.activeCheckInId is string && request.resource.data.activeCheckInId == null && endsVisit(resource.data.activeCheckInId,request.resource.data.activeCheckInId))))
@@ -62,6 +78,8 @@ service cloud.firestore {
     function connectionExists(other) { return exists(connectionPath(pairKey(uid(),other))); }
     function accepted(id) { return exists(connectionPath(id)) && get(connectionPath(id)).data.status == 'accepted' && uid() in get(connectionPath(id)).data.participantIds; }
     match /memberProfiles/{id} {
+      allow create: if self(id) && !exists(userPath(id)) && newMember(getAfter(userPath(id)).data) &&
+        newPublicProfile(request.resource.data,getAfter(userPath(id)).data);
       allow get: if member() && (self(id) || (resource.data.discoverable == true && resource.data.branchId == me().homeBranchId) || connectionExists(id));
       allow list: if member() && resource.data.discoverable == true && resource.data.branchId == me().homeBranchId;
       allow update: if member() && self(id) && changed(['name','photoUrl','fitnessLevel','trainingStyles','scheduleDays','scheduleFrom','scheduleTo','branchId','discoverable']) && validProfile(getAfter(userPath(id)).data) && matchingProfile(getAfter(userPath(id)).data,request.resource.data);
