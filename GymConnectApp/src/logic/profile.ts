@@ -18,9 +18,10 @@ export function shiftTime(hhmm: string, deltaMin: number): string {
   return fromMinutes(Math.min(LAST_SLOT_MIN, Math.max(0, toMinutes(hhmm) + deltaMin)));
 }
 
-// "18:30" -> "6:30 PM"
+// "18:30" -> "6:30 PM"; an empty or broken time (a new account) -> "Set time"
 export function formatTime(hhmm: string): string {
   const total = toMinutes(hhmm);
+  if (Number.isNaN(total)) return 'Set time';
   const h = Math.floor(total / 60);
   const m = total % 60;
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
@@ -77,6 +78,7 @@ export function validateProfile(u: User): ProfileErrors {
   else if (name.length > 50) errors.fullName = 'Keep your name under 50 characters.';
   if (u.trainingStyles.length === 0) errors.trainingStyles = 'Pick at least one training style.';
   if (u.scheduleDays.length === 0) errors.scheduleDays = 'Pick at least one day.';
-  if (!isLaterTime(u.scheduleTo, u.scheduleFrom)) errors.scheduleTime = 'Select a later end time.';
+  if (!u.scheduleFrom || !u.scheduleTo) errors.scheduleTime = 'Choose a start and end time.';
+  else if (!isLaterTime(u.scheduleTo, u.scheduleFrom)) errors.scheduleTime = 'Select a later end time.';
   return errors;
 }

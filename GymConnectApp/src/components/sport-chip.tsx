@@ -43,6 +43,7 @@ export function SportChip({
       onLayout={onLayout}
       accessibilityRole={multiple ? 'checkbox' : 'radio'}
       accessibilityState={{ checked: selected, disabled }}
+      aria-checked={selected} // web screen readers read this one, not accessibilityState
       accessibilityLabel={accessibilityLabel ?? label}
       style={[
         styles.chip,

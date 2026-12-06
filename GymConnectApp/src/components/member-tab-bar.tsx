@@ -2,7 +2,14 @@ import { router, usePathname, type Href } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  useAnimatedProps,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
@@ -22,9 +29,49 @@ const TABS: { key: MemberTab; label: string; path: string; icon?: IconName }[] =
 ];
 
 const BAR = 70; // bar height above the safe area
-const PILL_WIDTH = 52;
-const PILL_HEIGHT = 32;
+const CIRCLE = 58; // the floating circle behind the active tab's icon
+const LIFT = 28; // how far the circle rises above the bar (its centre sits about on the top edge)
+const NOTCH_GAP = 7; // even gap between the circle and the notch all the way round
+const FILLET = 16; // radius of the smooth curves where the notch meets the top edge
+const CORNER = 22; // rounded top corners of the bar
 const SLIDE = { duration: 300, easing: Easing.out(Easing.cubic) };
+
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+// The bar's outline with a round notch under the circle centred at cx: a fillet curve down from the
+// top edge, an arc that keeps the same gap around the circle, and a fillet back up. Runs on the UI
+// thread every frame of the slide, so it's a worklet.
+function barPath(cx: number, width: number, height: number) {
+  'worklet';
+  const cy = CIRCLE / 2 - LIFT; // circle centre, measured down from the bar's top edge
+  const r = CIRCLE / 2 + NOTCH_GAP; // notch radius
+  // Each fillet circle touches the top edge and the notch circle; dx is how far its centre sits from cx.
+  const dx = Math.sqrt((r + FILLET) ** 2 - (FILLET - cy) ** 2);
+  const k = r / (r + FILLET); // where fillet and notch meet, along the line between their centres
+  const px = dx * k;
+  const py = cy + (FILLET - cy) * k;
+  const left = cx - dx;
+  const right = cx + dx;
+  // At the first and last tab the notch runs off the screen edge (like the reference) and that
+  // corner goes square; the SVG clips whatever lies outside.
+  const x0 = Math.min(0, left);
+  const x1 = Math.max(width, right);
+  const lc = Math.min(CORNER, Math.max(0, left));
+  const rc = Math.min(CORNER, Math.max(0, width - right));
+  return [
+    `M${x0},${height}`,
+    `L${x0},${lc}`,
+    `Q${x0},0 ${x0 + lc},0`,
+    `L${left},0`,
+    `A${FILLET},${FILLET} 0 0 1 ${cx - px},${py}`,
+    `A${r},${r} 0 0 0 ${cx + px},${py}`,
+    `A${FILLET},${FILLET} 0 0 1 ${right},0`,
+    `L${x1 - rc},0`,
+    `Q${x1},0 ${x1},${rc}`,
+    `L${x1},${height}`,
+    'Z',
+  ].join(' ');
+}
 
 // Outline shield with a plus.
 function SpotterIcon({ color, size }: { color: string; size: number }) {
@@ -78,8 +125,8 @@ export function MemberTabLayout({ children }: { children: ReactNode }) {
   );
 }
 
-// Member bottom navigation: a lime pill sits behind the active tab's icon and slides to a newly
-// picked tab.
+// Member bottom navigation: the active tab's icon floats above the bar in a lime circle, with a
+// curved notch cut into the bar beneath it. Circle and notch slide together to a newly picked tab.
 function MemberTabBar({ active }: { active: MemberTab }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -87,13 +134,13 @@ function MemberTabBar({ active }: { active: MemberTab }) {
   const [width, setWidth] = useState(0);
   const index = Math.max(0, TABS.findIndex((t) => t.key === active));
 
-  // Left edge of the pill. Jumps on first layout, slides on every tab change after that.
+  // Centre of the circle and notch. Jumps on first layout, slides on every tab change after that.
   const x = useSharedValue(0);
   const laidOutWidth = useRef(0);
   useEffect(() => {
     if (!width) return;
     const tabWidth = width / TABS.length;
-    const target = index * tabWidth + (tabWidth - PILL_WIDTH) / 2;
+    const target = index * tabWidth + tabWidth / 2;
     if (laidOutWidth.current !== width || reduceMotion) {
       laidOutWidth.current = width;
       x.value = target;
@@ -102,22 +149,36 @@ function MemberTabBar({ active }: { active: MemberTab }) {
     }
   }, [index, width, reduceMotion, x]);
 
-  const pill = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  const height = BAR + insets.bottom;
+  const circle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value - CIRCLE / 2 }] }));
+  const outline = useAnimatedProps(() => ({ d: barPath(x.value, width, height) }));
+  const activeTab = TABS[index];
 
   return (
     <View
-      style={[styles.container, {
-        height: BAR + insets.bottom,
-        paddingBottom: insets.bottom,
-        backgroundColor: theme.sportNav,
-        borderColor: theme.sportBorder,
-      }]}
+      style={[styles.container, { height, paddingBottom: insets.bottom }]}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       accessibilityRole="tablist">
-      {width > 0 && <Animated.View style={[styles.pill, { backgroundColor: theme.sportLime }, pill]} />}
+      {width > 0 && (
+        <>
+          {/* The bar itself, drawn as one shape so the notch can move. */}
+          <Svg style={StyleSheet.absoluteFill} width={width} height={height} pointerEvents="none">
+            <AnimatedPath animatedProps={outline} fill={theme.sportNav} stroke={theme.sportBorder} strokeWidth={1} />
+          </Svg>
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.circle, { backgroundColor: theme.sportLime, borderColor: theme.sportBackground }, circle]}>
+            {activeTab.icon ? (
+              <SymbolView name={activeTab.icon} size={26} tintColor={theme.sportOnLime} />
+            ) : (
+              <SpotterIcon color={theme.sportOnLime} size={26} />
+            )}
+          </Animated.View>
+        </>
+      )}
       {TABS.map((t) => {
         const on = t.key === active;
-        const color = on ? theme.sportOnLime : theme.sportNavText;
+        const color = theme.sportNavText;
         return (
           <Pressable
             key={t.key}
@@ -126,8 +187,9 @@ function MemberTabBar({ active }: { active: MemberTab }) {
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             accessibilityLabel={t.label}>
+            {/* The active tab's icon lives in the floating circle; its slot stays empty to keep labels aligned. */}
             <View style={styles.iconSlot}>
-              {t.icon ? <SymbolView name={t.icon} size={24} tintColor={color} /> : <SpotterIcon color={color} size={24} />}
+              {!on && (t.icon ? <SymbolView name={t.icon} size={24} tintColor={color} /> : <SpotterIcon color={color} size={24} />)}
             </View>
             <Text
               style={[styles.label, {
@@ -143,8 +205,8 @@ function MemberTabBar({ active }: { active: MemberTab }) {
   );
 }
 
-// Space a scrolling screen leaves at the bottom so its last item clears the bar.
-export const MEMBER_TAB_BAR_SPACE = BAR + Spacing.three;
+// Space a scrolling screen leaves at the bottom so its last item clears the bar and the circle.
+export const MEMBER_TAB_BAR_SPACE = BAR + LIFT + Spacing.three;
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
@@ -154,15 +216,22 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     flexDirection: 'row',
-    borderTopWidth: 1,
   },
-  pill: {
+  circle: {
     position: 'absolute',
     left: 0,
-    top: 10,
-    width: PILL_WIDTH,
-    height: PILL_HEIGHT,
-    borderRadius: PILL_HEIGHT / 2,
+    top: -LIFT,
+    width: CIRCLE,
+    height: CIRCLE,
+    borderRadius: CIRCLE / 2,
+    borderWidth: 3, // a thin ring in the page colour separates the circle from the bar
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
   tab: { flex: 1, minHeight: 44, alignItems: 'center', paddingTop: 14, gap: 6 },
   iconSlot: { height: 24, alignItems: 'center', justifyContent: 'center' },
