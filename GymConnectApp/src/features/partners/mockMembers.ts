@@ -7,12 +7,12 @@ export const mockMembers: GymMember[] = [
     initials: 'JL',
     branchId: 'branch-001', // New Cairo
     fitnessLevel: 'Advanced',
-    trainingStyles: ['Strength'],
+    trainingStyles: ['Powerlifting'],
     schedule: {
       days: ['Monday', 'Wednesday', 'Friday'],
       preferredTime: 'Evening',
     },
-    bio: 'Focused on strength, good form, and helping each other progress.',
+    bio: 'Focused on Powerlifting, good form, and helping each other progress.',
     discoverable: true,
   },
   {
@@ -35,12 +35,12 @@ export const mockMembers: GymMember[] = [
     initials: 'OH',
     branchId: 'branch-001', // New Cairo
     fitnessLevel: 'Intermediate',
-    trainingStyles: ['Strength', 'Bodybuilding'],
+    trainingStyles: ['Powerlifting', 'Bodybuilding'],
     schedule: {
       days: ['Monday', 'Wednesday', 'Friday'],
       preferredTime: 'Evening',
     },
-    bio: 'Looking for a reliable workout partner for strength sessions.',
+    bio: 'Looking for a reliable workout partner for Powerlifting sessions.',
     discoverable: true,
   },
   {
@@ -49,7 +49,7 @@ export const mockMembers: GymMember[] = [
     initials: 'SA',
     branchId: 'branch-001', // New Cairo
     fitnessLevel: 'Beginner',
-    trainingStyles: ['Functional', 'Cardio'],
+    trainingStyles: ['CrossFit', 'Cardio'],
     schedule: {
       days: ['Sunday', 'Tuesday', 'Thursday'],
       preferredTime: 'Evening',
@@ -63,7 +63,7 @@ export const mockMembers: GymMember[] = [
     initials: 'AR',
     branchId: 'branch-001', // New Cairo
     fitnessLevel: 'Advanced',
-    trainingStyles: ['Powerlifting', 'Strength'],
+    trainingStyles: ['Powerlifting', 'Bodybuilding'],
     schedule: {
       days: ['Saturday', 'Monday', 'Wednesday'],
       preferredTime: 'Afternoon',
@@ -77,12 +77,12 @@ export const mockMembers: GymMember[] = [
     initials: 'NI',
     branchId: 'branch-004', // Maadi
     fitnessLevel: 'Intermediate',
-    trainingStyles: ['Cardio', 'Functional'],
+    trainingStyles: ['Cardio', 'CrossFit'],
     schedule: {
       days: ['Sunday', 'Tuesday', 'Thursday'],
       preferredTime: 'Morning',
     },
-    bio: 'Enjoys group workouts and functional training.',
+    bio: 'Enjoys group workouts and CrossFit training.',
     discoverable: true,
   },
   {

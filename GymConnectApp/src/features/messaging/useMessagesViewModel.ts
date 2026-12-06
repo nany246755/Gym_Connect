@@ -4,7 +4,7 @@ import { useSavedProfile } from '@/hooks/use-saved-profile';
 import { useSharedPartners } from '@/features/partners/PartnersProvider';
 import { useMessaging } from './MessagingContext';
 import type { ChatMessage, Conversation } from './types';
-
+import { Alert } from 'react-native';
 
 export interface ConversationItem {
   conversation: Conversation;
@@ -35,6 +35,8 @@ export function useMessagesViewModel() {
   const [search, setSearch] = useState('');
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [messageText, setMessageText] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const sendingRef = useRef(false);
   const handledPartnerRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -92,21 +94,74 @@ export function useMessagesViewModel() {
     setSelectedConversationId(null);
     setMessageText('');
   };
-  const handleSendMessage = async () => {
-    if (!selectedConversationId || !partnerId || !canSend || !messageText.trim()) return;
+  
+const handleSendMessage = async () => {
+  if (sendingRef.current) {
+    return;
+  }
+
+  if (!selectedConversationId || !partnerId) {
+    Alert.alert(
+      'Conversation unavailable',
+      'Please open a valid conversation.'
+    );
+    return;
+  }
+
+  if (!canSend) {
+    Alert.alert(
+      'Messaging unavailable',
+      'You must be connected with this member to send messages.'
+    );
+    return;
+  }
+
+  const text = messageText.trim();
+
+  if (!text) {
+    return;
+  }
+
+  if (text.length > 2000) {
+    Alert.alert(
+      'Message too long',
+      'Your message cannot exceed 2000 characters.'
+    );
+    return;
+  }
+
+  sendingRef.current = true;
+  setIsSending(true);
+
+  try {
     const success = await sendMessage({
       conversationId: selectedConversationId,
       senderId: currentMemberId,
       receiverId: partnerId,
-      text: messageText,
+      text,
     });
-    if (success) setMessageText('');
-  };
+
+    if (success) {
+      setMessageText(previous =>
+        previous.trim() === text ? '' : previous
+      );
+    }
+  } catch (error) {
+    console.error('Message sending failed:', error);
+
+    Alert.alert(
+      'Message not sent',
+      'Could not send your message. Please try again.'
+    );
+  } finally {
+    sendingRef.current = false;
+    setIsSending(false);
+  }
+};
+
 
   return {
     currentMemberId, search, setSearch, selectedConversationId, messageText, setMessageText,
     memberName, conversationItems, filteredConversations, selectedConversation, partnerId,
-    canSend, chatMessages, getTotalUnreadCount,
-    openConversation, closeConversation, handleSendMessage,
-  };
+    canSend, chatMessages, getTotalUnreadCount, openConversation, closeConversation, handleSendMessage, isSending, };
 }

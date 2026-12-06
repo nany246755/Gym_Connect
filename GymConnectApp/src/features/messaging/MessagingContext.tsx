@@ -16,7 +16,70 @@ function useMessagingData(connectedPairs:readonly Pair[]){
  const getConversation=useCallback((a:string,b:string)=>conversations.find(c=>matches(c.participantIds,[a,b])),[conversations]);
  const getOrCreateConversation=useCallback(async(a:string,b:string)=>{const existing=getConversation(a,b);if(existing)return existing;if(a!==requireUid()||!isConnected(a,b))return undefined;try{return await openChat(b);}catch{fail();return undefined;}},[getConversation,isConnected,fail]);
  const getConversationMessages=(id:string)=>(byChat[id]??[]).slice().sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
- const sendMessage=async(input:SendMessageInput)=>{try{return await sendChatMessage(input);}catch{fail();return false;}};
+
+const sendMessage = async (
+  input: SendMessageInput
+): Promise<boolean> => {
+  if (!isConnected(input.senderId, input.receiverId)) {
+    Alert.alert(
+      'Messaging unavailable',
+      'You are no longer connected with this member.'
+    );
+
+    return false;
+  }
+
+  try {
+    const success = await sendChatMessage(input);
+
+    if (!success) {
+      Alert.alert(
+        'Invalid message',
+        'Please check your message and try again.'
+      );
+    }
+
+    return success;
+
+  } catch (error) {
+    console.error('Firebase messaging error:', error);
+
+    const code = (error as { code?: string } | null)?.code;
+
+    switch (code) {
+      case 'permission-denied':
+        Alert.alert(
+          'Permission denied',
+          'You are not authorized to send messages in this conversation.'
+        );
+        break;
+
+      case 'unauthenticated':
+        Alert.alert(
+          'Session expired',
+          'Please sign in again.'
+        );
+        break;
+
+      case 'unavailable':
+      case 'deadline-exceeded':
+        Alert.alert(
+          'Connection error',
+          'Check your internet connection and try again.'
+        );
+        break;
+
+      default:
+        Alert.alert(
+          'Message not sent',
+          'Something went wrong. Please try again.'
+        );
+    }
+
+    return false;
+  }
+};
+
  const markMessagesAsRead=useCallback((id:string,recipient:string)=>{if(recipient!==requireUid())return;void readMessages(id,byChat[id]??[]).catch(fail);},[byChat,fail]);
  const getUnreadCount=(id:string,recipient:string)=>(byChat[id]??[]).filter(m=>m.receiverId===recipient&&m.status==='sent').length;
  const getTotalUnreadCount=(uid:string)=>messages.filter(m=>m.receiverId===uid&&m.status==='sent').length;
