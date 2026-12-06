@@ -9,6 +9,7 @@ import {
   withStatus,
 } from '@/logic/equipment';
 
+import { friendlyError } from '@/logic/errors';
 import { getBranches } from '@/services/branch-service';
 
 import {
@@ -444,8 +445,8 @@ export function useEquipmentForm(
         }
 
         return true;
-      } catch {
-        setError('Could not save. Try again.');
+      } catch (e) {
+        setError(friendlyError(e, 'Could not save. Try again.'));
         return false;
       } finally {
         setSaving(false);

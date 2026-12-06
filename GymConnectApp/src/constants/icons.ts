@@ -32,6 +32,11 @@ export const Icons = {
     android: 'photo_camera',
     web: 'photo_camera'
   },
+  gallery: {
+    ios: 'photo.on.rectangle',
+    android: 'photo_library',
+    web: 'photo_library'
+  },
   clock: {
     ios: 'clock',
     android: 'schedule',

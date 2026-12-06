@@ -323,7 +323,8 @@ export default function EquipmentFormScreen() {
             )}
           </Section>
 
-          {error && (
+          {/* Shown here only while typing hides the save bar, which shows it otherwise. */}
+          {error && keyboardVisible && (
             <View style={styles.row} accessibilityRole="alert">
               <SymbolView name={Icons.warning} size={16} tintColor={theme.sportRed} />
               <Text style={[styles.small, styles.flex, { color: theme.sportRed }]}>{error}</Text>
@@ -338,16 +339,27 @@ export default function EquipmentFormScreen() {
               styles.saveBar,
               { backgroundColor: theme.sportNav, borderColor: theme.sportBorder, paddingBottom: insets.bottom + 16 },
             ]}>
-            <SportButton variant="outline" title="Cancel" onPress={leave} containerStyle={styles.flex} />
-            <SportButton
-              icon={Icons.check}
-              title={saveTitle}
-              disabled={data.saving}
-              onPress={async () => {
-                if (await save()) leave();
-              }}
-              containerStyle={styles.saveButton}
-            />
+            {/* A failed save explains itself right above the button that was pressed. */}
+            {error && (
+              <View style={styles.row} accessibilityRole="alert">
+                <SymbolView name={Icons.warning} size={16} tintColor={theme.sportRed} />
+                <Text style={[styles.small, styles.flex, { color: theme.sportRed }]} numberOfLines={3}>
+                  {error}
+                </Text>
+              </View>
+            )}
+            <View style={styles.row}>
+              <SportButton variant="outline" title="Cancel" onPress={leave} containerStyle={styles.flex} />
+              <SportButton
+                icon={Icons.check}
+                title={saveTitle}
+                disabled={data.saving}
+                onPress={async () => {
+                  if (await save()) leave();
+                }}
+                containerStyle={styles.saveButton}
+              />
+            </View>
           </View>
         )}
       </KeyboardAvoidingView>
@@ -550,7 +562,7 @@ const styles = StyleSheet.create({
   stepperSymbol: { fontFamily: SportFonts.heading, fontSize: 22, lineHeight: 26 },
   stepperValue: { flex: 1, textAlign: 'center', fontFamily: SportFonts.heading, fontSize: 24, fontVariant: ['tabular-nums'] },
 
-  saveBar: { flexDirection: 'row', gap: 10, borderTopWidth: 1, paddingTop: 16, paddingHorizontal: 20 },
+  saveBar: { gap: 10, borderTopWidth: 1, paddingTop: 16, paddingHorizontal: 20 },
   saveButton: { flex: 2 },
   sheetOption: { justifyContent: 'flex-start' },
 });
