@@ -5,7 +5,6 @@ import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { ActivityIndicator, Image as RNImage, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
 import { BottomSheet } from '@/components/bottom-sheet';
 import { MEMBER_TAB_BAR_SPACE, useHideMemberTabBar } from '@/components/member-tab-bar';
 import { PressScale } from '@/components/press-scale';
