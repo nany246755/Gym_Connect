@@ -4,6 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 
 import { countByStatus, filterEquipment, resetToAvailable, type StatusFilter } from '@/logic/equipment';
+import { friendlyError } from '@/logic/errors';
 import { getBranches } from '@/services/branch-service';
 import { listEquipment, removeEquipment, saveEquipment } from '@/services/equipment-service';
 import type { Branch } from '@/types/branch';
@@ -21,17 +22,23 @@ export function useEquipmentInventory() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  // Loads the branch list; also used by "Try again" (retry clears the error first). State only
+  // changes when the request finishes, so it can start from an effect without an extra render.
+  const loadBranches = useCallback(() => {
     getBranches()
       .then((list) => {
         setBranches(list);
-        setBranchId(list[0]?.id ?? null);
+        setBranchId((current) => current ?? list[0]?.id ?? null);
       })
-      .catch(() => {
-        setError('Could not load branches.');
+      .catch((e) => {
+        setError(friendlyError(e, 'Could not load branches.'));
         setLoading(false);
       });
   }, []);
+
+  useEffect(() => {
+    loadBranches();
+  }, [loadBranches]);
 
   // Re-check the clock every minute so a machine crossing the stuck limit is flagged without a reload.
   useEffect(() => {
@@ -46,8 +53,8 @@ export function useEquipmentInventory() {
       setItems(inventory);setReports(observations.filter(r=>r.branchId===branchId&&r.reviewStatus==='Pending'));
       setNow(new Date());
       setError(null);
-    } catch {
-      setError('Could not load equipment.');
+    } catch (e) {
+      setError(friendlyError(e, 'Could not load equipment.'));
     } finally {
       setLoading(false);
     }
@@ -64,8 +71,8 @@ export function useEquipmentInventory() {
     try {
       await action();
       await reload();
-    } catch {
-      setError(failure);
+    } catch (e) {
+      setError(friendlyError(e, failure));
     }
   };
 
@@ -83,6 +90,12 @@ export function useEquipmentInventory() {
     },
     loading,
     error,
+    // "Try again": the branch list first if that failed, otherwise this branch's equipment.
+    retry: () => {
+      setError(null);
+      if (branches.length === 0) loadBranches();
+      else void reload();
+    },
     logout: () => { void logout().catch(() => setError('Could not sign out.')); },
     setBranch: (id: string) => {
       setBranchId(id);

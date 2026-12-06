@@ -72,6 +72,7 @@ export default function EquipmentInventoryScreen() {
     remove,
     logout,
     resolveReport,
+    retry,
   } = useEquipmentInventory();
 
   // Word + icon + colour for every status.
@@ -471,15 +472,11 @@ export default function EquipmentInventoryScreen() {
 
       {/* Firebase and operation errors */}
       {error && (
-        <Text
-          style={[
-            styles.small,
-            { color: theme.sportRed },
-          ]}
-          accessibilityRole="alert"
-        >
-          {error}
-        </Text>
+        <View style={[styles.errorBox, { backgroundColor: theme.sportOccupiedBackground, borderColor: theme.sportOccupiedBorder }]} accessibilityRole="alert">
+          <SymbolView name={Icons.warning} size={18} tintColor={theme.sportRed} />
+          <Text style={[styles.small, styles.flex, { color: theme.sportText }]}>{error}</Text>
+          <SportButton variant="outline" icon={Icons.reset} title="Try again" onPress={retry} />
+        </View>
       )}
     </View>
   );
@@ -1168,6 +1165,15 @@ const styles = StyleSheet.create({
   addText: {
     fontFamily: SportFonts.heading,
     fontSize: 18,
+  },
+
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
   },
 
   sheetOption: {

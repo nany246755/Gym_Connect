@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useBranch } from '@/context/BranchContext';
 import { clockTime, firstName, greeting, scheduleLine, timeAgo } from '@/logic/dashboard';
 import { countByStatus } from '@/logic/equipment';
+import { friendlyError } from '@/logic/errors';
 import { initials } from '@/logic/profile';
 import { getBranchActivity } from '@/services/activity-service';
 import { getBranches } from '@/services/branch-service';
@@ -28,13 +29,18 @@ export function useMemberDashboard() {
   // The checked-in branch, otherwise the member's preferred one.
   const branchId = activeCheckIn?.branchId ?? preferredBranchId;
 
-  useEffect(() => {
+  // Loads the branch list; also used by "Try again" when it failed.
+  const loadBranches = useCallback(() => {
     getBranches()
       .then((list) => {
         setBranches(list);
       })
-      .catch(() => setError('Could not load your dashboard.'));
+      .catch((e) => setError(friendlyError(e, 'Could not load your dashboard.')));
   }, []);
+
+  useEffect(() => {
+    loadBranches();
+  }, [loadBranches]);
 
   // Reload counts and activity on branch change and whenever the screen comes back into view.
   const reload = useCallback(async () => {
@@ -43,8 +49,9 @@ export function useMemberDashboard() {
       setCounts(countByStatus(equipment));
       setActivity(feed);
       setNow(new Date());
-    } catch {
-      setError('Could not load branch details.');
+      setError(null);
+    } catch (e) {
+      setError(friendlyError(e, 'Could not load branch details.'));
     }
   }, [branchId]);
 
@@ -78,5 +85,11 @@ export function useMemberDashboard() {
     },
     loading: !user || !branch || !counts || !attendanceReady,
     error,
+    // "Try again" after a failed load: fetch whatever is still missing.
+    retry: () => {
+      setError(null);
+      if (branches.length === 0) loadBranches();
+      void reload();
+    },
   };
 }

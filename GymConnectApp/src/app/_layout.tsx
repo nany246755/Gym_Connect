@@ -16,6 +16,7 @@ import {
   Stack,
   ThemeProvider,
 } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 
 import { useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
@@ -24,6 +25,10 @@ import { loadAppearance } from '@/services/appearance-storage';
 import { applyAppearance } from '@/logic/appearance';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useAuthSession } from '@/features/auth/useAuthSession';
+
+// On web, Google sign-in returns to the app in a popup; this hands the result back to the page
+// that asked and closes the popup. It does nothing on phones.
+WebBrowser.maybeCompleteAuthSession();
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
