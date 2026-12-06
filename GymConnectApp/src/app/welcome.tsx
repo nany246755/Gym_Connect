@@ -1,163 +1,131 @@
-
-import { Stack, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-
+import { Stack, router } from 'expo-router';
+import { useId } from 'react';
 import {
   ImageBackground,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Colors, Spacing } from '@/constants/theme';
 
-// Local gym background image
-const gymPhoto = require(
-  '../../assets/images/welcome2 (1).png'
-);
+const gymPhoto = require('../../assets/images/welcome2 (1).png');
+const backdrop = '#051418';
+const colors = Colors.dark;
 
 export default function WelcomeScreen() {
-  return (
-    <ImageBackground
-      source={gymPhoto}
-      resizeMode="cover"
-      style={styles.background}
-    >
-      <Stack.Screen options={{
-        headerShown: false
-      }} />
+  const { height, width } = useWindowDimensions();
+  const { bottom } = useSafeAreaInsets();
+  const fadeId = `welcome-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const pageInsets = {
+    paddingHorizontal: Math.min(34, Math.max(24, width * 0.084)),
+    paddingBottom: Math.max(Spacing.four, height * 0.135 - bottom),
+  };
 
+  return (
+    <ImageBackground source={gymPhoto} resizeMode="cover" style={styles.background} imageStyle={styles.photo}>
+      <Stack.Screen options={{ headerShown: false }} />
       <StatusBar barStyle="light-content" />
 
-      {/* Dark overlay */}
-      <View style={styles.overlay} />
+      <View style={StyleSheet.absoluteFill} pointerEvents="none" accessible={false}>
+        <Svg width="100%" height="100%">
+          <Defs>
+            <LinearGradient id={fadeId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor={backdrop} stopOpacity={1} />
+              <Stop offset="10%" stopColor={backdrop} stopOpacity={0.8} />
+              <Stop offset="26%" stopColor={backdrop} stopOpacity={0.08} />
+              <Stop offset="48%" stopColor={backdrop} stopOpacity={0.08} />
+              <Stop offset="59%" stopColor={backdrop} stopOpacity={0.35} />
+              <Stop offset="76%" stopColor={backdrop} stopOpacity={0.97} />
+              <Stop offset="90%" stopColor={backdrop} stopOpacity={1} />
+              <Stop offset="100%" stopColor={backdrop} stopOpacity={1} />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill={`url(#${fadeId})`} />
+        </Svg>
+      </View>
 
-      <SafeAreaView style={styles.container}>
-
-        <View style={styles.bottomSection}>
-
-          {/* Gym Connect branding */}
-          <View style={styles.brandRow}>
-            <Text style={styles.brandAccent}>
-              GYM{' '}
-            </Text>
-
-            <Text style={styles.brandWhite}>
-              CONNECT
-            </Text>
+      <SafeAreaView style={styles.safeArea}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, pageInsets]}>
+          <View style={styles.brand}>
+            <View style={styles.brandMark} accessible={false}>
+              <View style={[styles.stripe, { backgroundColor: colors.sportLime }]} />
+              <View style={[styles.stripe, { backgroundColor: colors.sportRed }]} />
+            </View>
+            <Text style={styles.brandName}>Gym Connect</Text>
           </View>
 
-          {/* Welcome heading */}
-          <Text style={styles.headline}>
-            Better Workouts.{'\n'}Together.
+          <Text accessibilityRole="header" style={styles.headline}>
+            {'Better Workouts.\n'}
+            <Text style={styles.highlight}>Together.</Text>
           </Text>
 
           <Text style={styles.description}>
-            Find equipment, get a spot, meet training
-            partners and make the most of your time
-            at the gym.
+            Find equipment, get a spot, meet training partners and make the most of your time at the gym.
           </Text>
 
           <Pressable
-            style={styles.button}
-            onPress={() => router.push('/login')}
             accessibilityRole="button"
+            onPress={() => router.push('/login')}
+            style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
           >
-            <Text style={styles.buttonText}>
-              Get Started
-            </Text>
-
-            <Ionicons
-              name="arrow-forward"
-              size={20}
-              color="#14213D"
-            />
+            <Text style={styles.buttonText}>Get Started</Text>
+            <Ionicons name="arrow-forward" size={25} color={colors.sportOnLime} accessible={false} />
           </Pressable>
-
-        </View>
+        </ScrollView>
       </SafeAreaView>
     </ImageBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  background: {
-    flex: 1,
-    backgroundColor: '#101827',
-  },
-
-  overlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(5, 12, 25, 0.72)',
-  },
-
-  container: {
-    flex: 1,
-    paddingHorizontal: 28,
+  background: { flex: 1, backgroundColor: backdrop },
+  photo: { opacity: 0.9 },
+  safeArea: { flex: 1 },
+  content: {
+    flexGrow: 1,
+    width: '100%',
+    maxWidth: 500,
+    alignSelf: 'center',
+    alignItems: 'center',
     justifyContent: 'flex-end',
+    paddingTop: Spacing.four,
   },
-
-  bottomSection: {
-    alignItems: 'center',
-    paddingBottom: 24,
-  },
-
-  // Gym Connect centered above heading
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 65,
-  },
-
-  brandAccent: {
-    color: '#F6AE2D',
-    fontSize: 28,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-
-  brandWhite: {
-    color: '#FFFFFF',
-    fontSize: 28,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-
-  headline: {
-    color: '#FFFFFF',
-    fontSize: 36,
-    lineHeight: 43,
-    fontWeight: '800',
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-
+  brand: { alignItems: 'center', gap: 4, marginBottom: 28 },
+  brandMark: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', height: 43, gap: 12 },
+  stripe: { width: 17, height: 51, borderRadius: 9, transform: [{ rotate: '42deg' }] },
+  brandName: { color: colors.sportText, fontSize: 27, lineHeight: 32, fontWeight: '900', fontStyle: 'italic' },
+  headline: { color: colors.sportText, fontSize: 34, lineHeight: 42, fontWeight: '800', textAlign: 'center' },
+  highlight: { color: colors.sportLime, fontSize: 41 },
   description: {
-    color: '#E3E6EC',
-    fontSize: 16,
-    lineHeight: 24,
+    color: colors.sportTextSecondary,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '500',
     textAlign: 'center',
-    marginBottom: 54,
-    maxWidth: 320,
+    maxWidth: 310,
+    marginTop: 22,
+    marginBottom: 26,
   },
-
   button: {
     width: '100%',
-    minHeight: 56,
-    borderRadius: 28,
-    backgroundColor: '#F6AE2D',
+    minHeight: 55,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 30,
+    backgroundColor: colors.sportLime,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
   },
-
-  buttonText: {
-    color: '#14213D',
-    fontSize: 17,
-    fontWeight: '800',
-  },
+  buttonPressed: { opacity: 0.86 },
+  buttonText: { color: colors.sportOnLime, fontSize: 19, fontWeight: '800' },
 });

@@ -6,7 +6,7 @@ import {
 } from 'react';
 
 import {
-  StyleSheet,
+  Pressable, Text, StyleSheet,
   View,
 } from 'react-native';
 
@@ -21,7 +21,7 @@ import {
 import type { Equipment } from '@/types/equipment';
 
 // Compact height for one gym-floor row.
-const CELL_HEIGHT = 104;
+const CELL_HEIGHT = 134;
 
 // Space between floor cells.
 const GAP = 8;
@@ -50,6 +50,7 @@ export default function EquipmentFloorGrid({
   renderTile,
 }: EquipmentFloorGridProps) {
   const theme = useTheme();
+  const [otherExpanded, setOtherExpanded] = useState(true);
 
   const [containerWidth, setContainerWidth] =
     useState(0);
@@ -176,34 +177,27 @@ export default function EquipmentFloorGrid({
   return (
     <View style={styles.container}>
 
-      {/* Equipment with assigned floor positions */}
-      {layout.placed.length > 0 && (
-        <View style={styles.section}>
+      <View style={styles.section}>
 
-          <View style={styles.sectionHeader}>
-            <ThemedText type="smallBold">
-              Gym floor layout
-            </ThemedText>
+        <View style={styles.sectionHeader}>
+          <Text accessibilityRole="header" style={[styles.heading, { color: theme.sportText }]}>Gym Floor</Text>
 
+          {layout.placed.length > 0 && (
             <ThemedText
               type="small"
-              themeColor="textSecondary"
+              themeColor="sportTextSecondary"
             >
-              {layout.placed.length} positioned
+              {FLOOR_COLUMNS} columns
             </ThemedText>
-          </View>
+          )}
+        </View>
 
-
-          <View
-            style={[
-              styles.floorFrame,
-              {
-                backgroundColor:
-                  theme.backgroundElement,
-                borderColor: theme.border,
-              },
-            ]}
-          >
+        <View style={[styles.floorFrame, { backgroundColor: theme.sportSurface, borderColor: theme.sportBorder }]}>
+          {layout.placed.length === 0 ? (
+            <ThemedText type="small" themeColor="sportTextSecondary" style={styles.floorEmpty}>
+              No floor positions have been configured for the equipment shown.
+            </ThemedText>
+          ) : (
             <View
               style={[
                 styles.floorCanvas,
@@ -245,9 +239,9 @@ export default function EquipmentFloorGrid({
                           width: columnWidth,
                           height: CELL_HEIGHT,
                           backgroundColor:
-                            theme.backgroundSelected,
+                            theme.sportBackground,
                           borderColor:
-                            theme.border,
+                            theme.sportBorder,
                         },
                       ]}
                     />
@@ -302,56 +296,23 @@ export default function EquipmentFloorGrid({
                   }
                 )}
             </View>
-          </View>
+          )}
         </View>
-      )}
+      </View>
 
       {/* Equipment without assigned floor positions */}
       {unplacedZones.length > 0 && (
         <View style={styles.section}>
 
-          {layout.placed.length > 0 && (
-            <ThemedText
-              type="small"
-              themeColor="textSecondary"
-            >
-              Other equipment — positions not yet assigned
-            </ThemedText>
-          )}
-
-          {unplacedZones.map((zone) => (
-            <View
-              key={zone.name}
-              style={styles.zoneSection}
-            >
-              <View style={styles.sectionHeader}>
-                <ThemedText type="smallBold">
-                  {zone.name}
-                </ThemedText>
-
-                <ThemedText
-                  type="small"
-                  themeColor="textSecondary"
-                >
-                  {zone.equipment.length} items
-                </ThemedText>
-              </View>
-
-              <View style={styles.regularGrid}>
-                {zone.equipment.map((item) => (
-                  <View
-                    key={item.id}
-                    style={styles.regularTile}
-                  >
-                    {renderTile(
-                      item,
-                      'regular'
-                    )}
-                  </View>
-                ))}
-              </View>
-            </View>
-          ))}
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: otherExpanded }} onPress={() => setOtherExpanded(v => !v)} style={styles.sectionHeader}>
+            <Text style={[styles.heading, { color: theme.sportText }]}>Other Equipment ({layout.unplaced.length})</Text>
+            <Text style={{ color: theme.sportText, fontSize: 20 }}>{otherExpanded ? '⌃' : '⌄'}</Text>
+          </Pressable>
+          {otherExpanded && <View style={styles.regularGrid}>
+            {unplacedZones.flatMap(zone => zone.equipment).map(item => (
+              <View key={item.id} style={styles.regularTile}>{renderTile(item, 'regular')}</View>
+            ))}
+          </View>}
         </View>
       )}
     </View>
@@ -359,8 +320,9 @@ export default function EquipmentFloorGrid({
 }
 
 const styles = StyleSheet.create({
+  heading: { fontSize: 21, fontWeight: '700' },
   container: {
-    gap: 20,
+    gap: 24,
   },
 
   section: {
@@ -386,6 +348,10 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
 
+  floorEmpty: {
+    padding: FLOOR_PADDING,
+  },
+
   emptyCell: {
     position: 'absolute',
     borderWidth: 1,
@@ -403,12 +369,10 @@ const styles = StyleSheet.create({
   },
 
   regularGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
   },
 
   regularTile: {
-    width: '31%',
+    width: '100%',
   },
 });

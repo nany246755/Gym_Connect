@@ -1,35 +1,27 @@
-import { useState } from 'react';
-import { login } from '@/services/auth-service';
+import { useRef, useState } from 'react';
+import { login, requestPasswordReset } from '@/services/auth-service';
+import { validateLogin, validateEmail, authError } from '@/logic/auth-form';
 
-export type LoginRole = 'member' | 'admin';
-
-/** Phase 1 demonstration only; replace this with a real auth service in Phase 2. */
-export function validateDemoLogin(email: string, password: string): string | null {
-  if (!email.trim() || !password.trim()) return 'Please enter your email and password.';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return 'Please enter a valid email address.';
-  return null;
-}
-
-/** ViewModel: owns the login form state and its validation. */
 export function useLoginViewModel() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState<LoginRole>('member');
-
+  const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    const problem = validateDemoLogin(email, password);
-    if (problem) return problem;
-    if (busy) return null;
-    setBusy(true);
-    try { await login(email, password); return null; }
-    catch (error) {
-      const code = (error as {code?:string}).code;
-      if (code === 'auth/network-request-failed') return 'Check your internet connection and try again.';
-      return 'Unable to sign in. Check your credentials or contact your administrator.';
-    } finally { setBusy(false); }
+  const [message, setMessage] = useState('');
+  const [notice, setNotice] = useState('');
+  const lock = useRef(false);
+  const run = async (mode: 'login' | 'reset') => {
+    if (lock.current) return;
+    setMessage(''); setNotice('');
+    const problem = mode === 'login' ? validateLogin(email, password) : validateEmail(email);
+    if (problem) { setMessage(problem); return; }
+    lock.current = true; setBusy(true);
+    try {
+      if (mode === 'login') await login(email, password, remember);
+      else { await requestPasswordReset(email); setNotice('If an account exists, a reset link has been sent to your email.'); }
+    } catch (error) { setMessage(authError(error, mode)); }
+    finally { lock.current = false; setBusy(false); }
   };
-  const validate = () => validateDemoLogin(email, password);
-  return { email, setEmail, password, setPassword, showPassword, setShowPassword, role, setRole, validate, busy, submit };
+  return { email, setEmail, password, setPassword, remember, setRemember, busy, message, notice,
+    submit: () => run('login'), resetPassword: () => run('reset') };
 }

@@ -8,10 +8,9 @@ import {
 } from 'react';
 
 import { Alert } from 'react-native';
-import { mockUser } from '@/data/mock-user';
 import { useRestTimerActions, useRestTimerSnapshot } from '@/context/RestTimerContext';
 import { watchActiveCheckIn, saveActiveCheckIn } from '@/services/attendance-storage';
-import { getProfile } from '@/services/profile-service';
+import { getProfileSnapshot } from '@/services/profile-service';
 
 export type ActiveCheckIn = {
   branchId: string;
@@ -34,7 +33,7 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   const activeRef = useRef<ActiveCheckIn | null>(null);
   const pending = useRef(false);
   const [attendanceReady, setAttendanceReady] = useState(false);
-  const [preferredBranchId, setPreferredBranchId] = useState(mockUser.homeBranchId);
+  const [preferredBranchId, setPreferredBranchId] = useState(() => getProfileSnapshot().homeBranchId);
   const { ready: timerReady } = useRestTimerSnapshot();
   const { syncSession, resetForCheckout } = useRestTimerActions();
 
@@ -46,19 +45,6 @@ export function BranchProvider({ children }: { children: ReactNode }) {
       if(!mounted)return;activeRef.current=session;setActiveCheckIn(session);setAttendanceReady(true);
     },()=>{if(mounted){setAttendanceReady(false);Alert.alert('Attendance','Could not restore attendance. Reopen the app and try again.');}});
     return()=>{mounted=false;stop();};
-  }, []);
-
-  // Preferred branch remains independent of active attendance.
-  useEffect(() => {
-    let mounted = true;
-    getProfile()
-      .then((user) => {
-        if (mounted) setPreferredBranchId(user.homeBranchId);
-      })
-      .catch(() => { });
-    return () => {
-      mounted = false;
-    };
   }, []);
 
   // Reconcile a restored timer with the restored attendance. This also

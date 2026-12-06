@@ -9,6 +9,9 @@ export type Branch = {
 
   // Full street address used by the Profile screen.
   address: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  isActive?: boolean;
 
   operatingHours: string;
   openingTime: string;
@@ -30,4 +33,5 @@ export type Branch = {
 // Includes calculated availability status.
 export type BranchWithStatus = Branch & {
   isOpen: boolean;
+  distanceKm?: number;
 };

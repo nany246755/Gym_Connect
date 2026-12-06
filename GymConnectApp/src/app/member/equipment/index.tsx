@@ -1,659 +1,125 @@
-import { equipmentStatusColors } from '@/constants/equipment-status-colors';
-
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from 'react-native';
-
-
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { MemberPageHeader } from '@/components/member-page-header';
-
-import {
-  MaxContentWidth,
-  Spacing,
-} from '@/constants/theme';
-
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SportMemberHeader } from '@/components/member-page-header';
+import { MEMBER_TAB_BAR_SPACE } from '@/components/member-tab-bar';
+import { sportEquipmentStatusColors } from '@/constants/equipment-status-colors';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useBranch } from '@/context/BranchContext';
-
 import EquipmentFloorGrid from '@/features/equipment/EquipmentFloorGrid';
-
 import { useTheme } from '@/hooks/use-theme';
-
-import { equipmentImage, STATUS_LABEL } from '@/logic/equipment';
-
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useSavedProfile } from '@/hooks/use-saved-profile';
+import { equipmentTileImage } from '@/logic/equipment';
 import { useMemberEquipment } from '@/logic/use-member-equipment';
+import { EQUIPMENT_STATUSES, type Equipment, type EquipmentStatus } from '@/types/equipment';
 
-import {
-  EQUIPMENT_STATUSES,
-  type Equipment,
-  type EquipmentStatus,
-} from '@/types/equipment';
+const branchPhotos: Record<string, number> = {
+  'branch-001': require('../../../../assets/images/New Cairo Branch.png'),
+  'branch-002': require('../../../../assets/images/Nasr City Branch.png'),
+  'branch-003': require('../../../../assets/images/Sheikh Zayed Branch.png'),
+  'branch-004': require('../../../../assets/images/Maadi Branch.png'),
+};
+const statusLabel: Record<EquipmentStatus, string> = {
+  Available: 'Available', Occupied: 'Occupied', AvailableSoon: 'Available soon', Maintenance: 'Maintenance',
+};
 
-// Equipment card used inside the floor layout
-// and the regular equipment grid.
-function EquipmentTile({
-  item,
-  compact = false,
-}: {
-  item: Equipment;
-  compact?: boolean;
-}) {
+function EquipmentTile({ item, compact }: { item: Equipment; compact: boolean }) {
   const theme = useTheme();
-  const image = equipmentImage(item);
-
-  const colors =
-    equipmentStatusColors(theme, item.status);
-
-  // NEW: Open the selected equipment's details page.
-  const openDetails = () => {
-    router.push({
-      pathname: '/member/equipment/[id]',
-      params: {
-        id: item.id,
-      },
-    });
-  };
-
+  const colors = sportEquipmentStatusColors(theme, item.status);
+  const image = equipmentTileImage(item);
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`View details for ${item.name}`}
-      accessibilityHint="Opens equipment information and availability"
-      onPress={openDetails}
-      style={({ pressed }) => [
-        styles.tile,
-        compact && styles.compactTile,
-        {
-          backgroundColor: colors.background,
-          borderColor: theme.border,
-          opacity: pressed ? 0.8 : 1,
-        },
-      ]}
-    >
-      {/* Equipment Icon */}
-      <Ionicons
-        name="barbell-outline"
-        size={compact ? 20 : 25}
-        color={colors.foreground}
-      />
-
-      {image !== undefined && (
-        <Image source={image} contentFit="cover" accessibilityLabel={item.name}
-          style={{
-            width: '100%',
-            height: compact ? 24 : 100,
-            borderRadius: Spacing.two
-          }} />
-      )}
-      {/* Equipment Name */}
-      <ThemedText
-        type="smallBold"
-        style={[
-          styles.tileName,
-          compact && styles.compactTileName,
-          {
-            color: theme.text,
-          },
-        ]}
-        numberOfLines={2}
-      >
-        {item.name}
-      </ThemedText>
-
-      {/* Equipment Station */}
-      <ThemedText
-        type="small"
-        style={[
-          styles.tileStation,
-          compact && styles.compactTileStation,
-          {
-            color: theme.textSecondary,
-          },
-        ]}
-        numberOfLines={compact ? 1 : 2}
-      >
-        {item.station}
-      </ThemedText>
-
-      {/* Equipment Availability */}
-      <View style={styles.statusRow}>
-        <View
-          style={[
-            styles.statusDot,
-            compact && styles.compactStatusDot,
-            {
-              backgroundColor: colors.foreground,
-            },
-          ]}
-        />
-
-        <ThemedText
-          style={[
-            styles.statusText,
-            compact && styles.compactStatusText,
-            {
-              color: colors.foreground,
-            },
-          ]}
-          numberOfLines={1}
-        >
-          {STATUS_LABEL[item.status]}
-        </ThemedText>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${item.name}, ${item.station}, ${statusLabel[item.status]}`}
+      accessibilityHint="Opens equipment details" onPress={() => router.push({ pathname: '/member/equipment/[id]', params: { id: item.id } })}
+      style={({ pressed }) => [compact ? styles.tile : styles.listTile, { backgroundColor: theme.sportSurface, borderColor: compact ? colors.foreground : theme.sportBorder, opacity: pressed ? 0.75 : 1 }]}>
+      <View style={compact ? styles.tilePhoto : styles.listPhoto}>
+        {image !== undefined ? <Image source={image} contentFit="contain" style={styles.photo} accessible={false} /> :
+          <Ionicons name="barbell-outline" size={28} color={theme.sportTextSecondary} />}
       </View>
+      <View style={compact ? styles.tileCopy : styles.listCopy}>
+        <Text style={[compact ? styles.tileName : styles.listName, { color: theme.sportText }]} numberOfLines={compact ? 3 : 2}>{item.name}</Text>
+        <Text style={[compact ? styles.station : styles.listStation, { color: theme.sportTextSecondary }]} numberOfLines={compact ? 1 : 2}>{compact ? item.station : `${item.zone} · ${item.station}`}</Text>
+      </View>
+      {compact ? <View style={[styles.cornerDot, { backgroundColor: colors.foreground }]} /> :
+        <><View style={[styles.badge, { backgroundColor: colors.badge }]}><Text style={[styles.badgeText, { color: colors.badgeText }]}>{statusLabel[item.status]}</Text></View><Ionicons name="chevron-forward" size={17} color={theme.sportTextSecondary} /></>}
     </Pressable>
   );
 }
 
-// Availability legend.
-// Keeps all four existing statuses.
-function AvailabilityLegend() {
-  const theme = useTheme();
-
-  const statusStyles =
-    Object.fromEntries(EQUIPMENT_STATUSES.map(status => [status, equipmentStatusColors(theme, status)])) as Record<EquipmentStatus, ReturnType<typeof equipmentStatusColors>>;
-
-  return (
-    <View style={styles.legendContainer}>
-      {EQUIPMENT_STATUSES.map((status) => (
-        <View
-          key={status}
-          style={styles.legendItem}
-          accessible
-          accessibilityLabel={`${STATUS_LABEL[status]} equipment`}
-        >
-          <View
-            style={[
-              styles.legendDot,
-              {
-                backgroundColor:
-                  statusStyles[status].foreground,
-              },
-            ]}
-          />
-
-          <ThemedText
-            type="small"
-            themeColor="textSecondary"
-            style={styles.legendText}
-          >
-            {STATUS_LABEL[status]}
-          </ThemedText>
-        </View>
-      ))}
-    </View>
-  );
-}
-
-// Member Equipment Availability Screen.
 export default function EquipmentAvailabilityScreen() {
   const theme = useTheme();
-
-
-  // Shared branch information.
-  const {
-    activeCheckIn,
-    preferredBranchId,
-    attendanceReady,
-  } = useBranch();
-
-  // Checked-in branch takes priority.
-  const branchId = attendanceReady
-    ? activeCheckIn?.branchId ?? preferredBranchId
-    : null;
-
-  // Shared Equipment ViewModel.
-  const {
-    equipment,
-    filteredZones,
-    availableZones,
-    selectedZone,
-    setSelectedZone,
-    searchQuery,
-    setSearchQuery,
-    visibleEquipmentCount,
-    branchName,
-    loading,
-    error,
-  } = useMemberEquipment(branchId);
-
-  const filters = [
-    'All',
-    ...availableZones,
-  ];
-
+  const scheme = useColorScheme();
+  const insets = useSafeAreaInsets();
+  const member = useSavedProfile();
+  const { activeCheckIn, preferredBranchId, attendanceReady } = useBranch();
+  const branchId = attendanceReady ? (activeCheckIn?.branchId ?? preferredBranchId) || null : null;
+  const vm = useMemberEquipment(branchId, member.id);
+  const filters = ['All', ...vm.availableZones];
+  const photo = branchId ? branchPhotos[branchId] : undefined;
+  const clearFilters = () => { vm.setSearchQuery(''); vm.setSelectedZone('All'); };
+  const openBranch = () => router.push('/member/branch');
+  const action = (label: string, onPress: () => void) => (
+    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.action, { backgroundColor: theme.sportLime }]}><Text style={[styles.actionText, { color: theme.sportOnLime }]}>{label}</Text></Pressable>
+  );
   return (
-    <ThemedView style={styles.container}>
-      <StatusBar style="light" />
-
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-      >
-        <MemberPageHeader title="Equipment" subtitle="Find available equipment at your gym." />
-
-        {/* Equipment Content */}
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: theme.sportBackground }]}>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.scroll, { paddingBottom: MEMBER_TAB_BAR_SPACE + insets.bottom }]}>
         <View style={styles.content}>
-          {/* Search Bar */}
-          <View
-            style={[
-              styles.searchBar,
-              {
-                backgroundColor:
-                  theme.backgroundElement,
-                borderColor: theme.border,
-              },
-            ]}
-          >
-            <Ionicons
-              name="search-outline"
-              size={21}
-              color={theme.textSecondary}
-            />
-
-            <TextInput
-              style={[
-                styles.searchInput,
-                {
-                  color: theme.text,
-                },
-              ]}
-              placeholder="Search equipment or exercise..."
-              placeholderTextColor={
-                theme.textSecondary
-              }
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="search"
-              accessibilityLabel="Search equipment"
-            />
-
-            {/* Clear Search */}
-            {searchQuery.length > 0 && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Clear search"
-                onPress={() =>
-                  setSearchQuery('')
-                }
-                hitSlop={10}
-                style={styles.clearButton}
-              >
-                <Ionicons
-                  name="close-circle"
-                  size={21}
-                  color={theme.textSecondary}
-                />
-              </Pressable>
-            )}
-          </View>
-
-          {/* Category Filters */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={
-              styles.filters
-            }
-            style={styles.filterScroll}
-            keyboardShouldPersistTaps="handled"
-          >
-            {filters.map((filter) => {
-              const isSelected =
-                selectedZone === filter;
-
-              return (
-                <Pressable
-                  key={filter}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Show ${filter} equipment`}
-                  accessibilityState={{
-                    selected: isSelected,
-                  }}
-                  onPress={() =>
-                    setSelectedZone(filter)
-                  }
-                  style={[
-                    styles.filterButton,
-                    {
-                      backgroundColor: isSelected
-                        ? theme.accent
-                        : theme.backgroundElement,
-
-                      borderColor: isSelected
-                        ? theme.accent
-                        : theme.border,
-                    },
-                  ]}
-                >
-                  <ThemedText
-                    type="smallBold"
-                    style={{
-                      color: isSelected
-                        ? theme.onAccent
-                        : theme.text,
-                    }}
-                  >
-                    {filter}
-                  </ThemedText>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          {/* Availability Legend */}
-          <AvailabilityLegend />
-
-          {/* Branch Heading */}
-          <ThemedText
-            type="smallBold"
-            style={styles.floorHeading}
-          >
-            Gym floor – {branchName || 'Selected branch'}
-          </ThemedText>
-
-          {/* Equipment Content */}
-          {!attendanceReady || loading ? (
-            <ActivityIndicator
-              size="large"
-              color={theme.accent}
-            />
-
-          ) : error ? (
-            <ThemedText
-              style={{
-                color: theme.danger,
-              }}
-            >
-              {error}
-            </ThemedText>
-
-          ) : equipment.length === 0 ? (
-            <ThemedText type="small">
-              No equipment found at this branch.
-            </ThemedText>
-
-          ) : visibleEquipmentCount === 0 ? (
-            <View
-              style={[
-                styles.emptyState,
-                {
-                  backgroundColor:
-                    theme.backgroundElement,
-                  borderColor: theme.border,
-                },
-              ]}
-            >
-              <Ionicons
-                name="search-outline"
-                size={29}
-                color={theme.textSecondary}
-              />
-
-              <ThemedText type="smallBold">
-                No matching equipment
-              </ThemedText>
-
-              <ThemedText
-                type="small"
-                themeColor="textSecondary"
-                style={styles.emptyDescription}
-              >
-                Try a different search or
-                select another category.
-              </ThemedText>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Clear equipment filters"
-                onPress={() => {
-                  setSearchQuery('');
-                  setSelectedZone('All');
-                }}
-                style={[
-                  styles.clearFiltersButton,
-                  {
-                    backgroundColor: theme.accent,
-                  },
-                ]}
-              >
-                <ThemedText
-                  type="smallBold"
-                  style={{
-                    color: theme.onAccent,
-                  }}
-                >
-                  Clear filters
-                </ThemedText>
-              </Pressable>
+          <SportMemberHeader heading="Choose your" highlight="equipment." subtitle="Find your station, check live availability and make every rep count." onBack={() => router.dismissTo('/member/dashboard')} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Open branch selection" accessibilityHint="Manage your active or preferred gym branch" onPress={openBranch}
+            style={[styles.branchCard, { backgroundColor: theme.sportSurface, borderColor: theme.sportBranchSelectedBorder }]}>
+            <Ionicons name="location-outline" size={24} color={theme.sportBranchSelectedBorder} />
+            <View style={styles.branchCopy}>
+              <Text style={[styles.branchName, { color: theme.sportText }]}>{!attendanceReady || vm.loading ? 'Loading branch…' : vm.branchName || (branchId ? 'Selected branch' : 'Choose a branch')}</Text>
+              <Text style={[styles.branchSubtitle, { color: theme.sportTextSecondary }]}>{activeCheckIn ? 'Active check-in · Gym floor' : 'Gym floor & equipment'}</Text>
             </View>
-
-          ) : (
-            /* The same floor component as before.
-               Its equipment cards are now tappable. */
-            <EquipmentFloorGrid
-              items={filteredZones.flatMap(
-                (zone) => zone.items
-              )}
-              renderTile={(item, mode) => (
-                <EquipmentTile
-                  item={item}
-                  compact={mode === 'floor'}
-                />
-              )}
-            />
-          )}
+            {photo !== undefined && <Image source={photo} contentFit="cover" style={styles.branchPhoto} accessible={false} />}
+            <Ionicons name="chevron-forward" size={18} color={theme.sportText} />
+          </Pressable>
+          <View style={styles.filterSection}>
+            <View style={[styles.searchBar, { backgroundColor: theme.sportBranchSearch }]}>
+              <Ionicons name="search-outline" size={21} color={theme.sportBranchMutedAccent} />
+              <TextInput accessibilityLabel="Search equipment" style={[styles.searchInput, { color: theme.sportText }]} placeholder="Search equipment or muscle group" placeholderTextColor={theme.sportTextSecondary} value={vm.searchQuery} onChangeText={vm.setSearchQuery} autoCapitalize="none" autoCorrect={false} returnKeyType="search" />
+              {!!vm.searchQuery && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => vm.setSearchQuery('')} hitSlop={8}><Ionicons name="close-circle" size={22} color={theme.sportTextSecondary} /></Pressable>}
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.filters}>
+              {filters.map(filter => {
+                const selected = vm.selectedZone === filter;
+                return <Pressable key={filter} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => vm.setSelectedZone(filter)} style={[styles.filter, { backgroundColor: selected ? theme.sportLime : theme.sportSurface, borderColor: selected ? theme.sportBranchSelectedBorder : theme.sportBorder }]}><Text style={[styles.filterText, { color: selected ? theme.sportOnLime : theme.sportText }]}>{filter}</Text></Pressable>;
+              })}
+            </ScrollView>
+            <View style={styles.legend}>
+              {EQUIPMENT_STATUSES.map(status => <View key={status} style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: sportEquipmentStatusColors(theme, status).foreground }]} /><Text style={[styles.legendText, { color: theme.sportTextSecondary }]}>{statusLabel[status]}</Text></View>)}
+            </View>
+          </View>
+          {!attendanceReady || vm.loading ? <ActivityIndicator size="large" color={theme.sportBranchSelectedBorder} /> :
+            vm.error ? <View style={[styles.empty, { backgroundColor: theme.sportSurface, borderColor: theme.sportBorder }]}><Text accessibilityRole="alert" style={[styles.emptyText, { color: theme.sportBranchClosed }]}>{vm.error}</Text>{action('Retry', vm.retry)}</View> :
+            !branchId ? <View style={[styles.empty, { backgroundColor: theme.sportSurface, borderColor: theme.sportBorder }]}><Text style={[styles.emptyText, { color: theme.sportText }]}>Select a branch or set your preferred branch in Profile.</Text>{action('Choose branch', openBranch)}</View> :
+            vm.equipment.length === 0 ? <Text style={[styles.emptyText, { color: theme.sportTextSecondary }]}>No equipment found at this branch.</Text> :
+            vm.visibleEquipmentCount === 0 ? <View style={[styles.empty, { backgroundColor: theme.sportSurface, borderColor: theme.sportBorder }]}><Text style={[styles.emptyText, { color: theme.sportText }]}>No matching equipment. Try another search or category.</Text>{action('Clear filters', clearFilters)}</View> :
+            <EquipmentFloorGrid items={vm.filteredZones.flatMap(zone => zone.items)} renderTile={(item, mode) => <EquipmentTile item={item} compact={mode === 'floor'} />} />}
         </View>
       </ScrollView>
-    </ThemedView>
+    </SafeAreaView>
   );
 }
-
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-
-  scroll: {
-    paddingBottom: Spacing.five,
-  },
-
-  // Profile-style header
-
-  // Equipment content
-  content: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    alignSelf: 'center',
-    paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.three,
-    gap: 16,
-  },
-
-  // Search bar
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 50,
-    borderWidth: 1,
-    borderRadius: 13,
-    paddingHorizontal: 13,
-  },
-
-  searchInput: {
-    flex: 1,
-    fontSize: 14,
-    minHeight: 46,
-    paddingVertical: 0,
-  },
-
-  clearButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 3,
-  },
-
-  // Category filters
-  filterScroll: {
-    flexGrow: 0,
-    marginHorizontal: -Spacing.three,
-  },
-
-  filters: {
-    paddingHorizontal: Spacing.three,
-    gap: 8,
-    alignItems: 'center',
-  },
-
-  filterButton: {
-    borderWidth: 1,
-    borderRadius: 24,
-    paddingHorizontal: 17,
-    paddingVertical: 10,
-    minHeight: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  // Availability legend
-  legendContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    columnGap: 14,
-    rowGap: 10,
-    paddingVertical: 2,
-  },
-
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-
-  legendDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-
-  legendText: {
-    fontSize: 12,
-  },
-
-  // Selected branch heading
-  floorHeading: {
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 4,
-  },
-
-  // Equipment tiles
-  tile: {
-    width: '100%',
-    minHeight: 136,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 7,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-
-  compactTile: {
-    height: '100%',
-    minHeight: 0,
-    padding: 5,
-    gap: 5,
-    justifyContent: 'center',
-    borderRadius: 10,
-  },
-
-  tileName: {
-    textAlign: 'center',
-    fontSize: 11,
-    lineHeight: 15,
-  },
-
-  compactTileName: {
-    fontSize: 10,
-    lineHeight: 13,
-  },
-
-  tileStation: {
-    textAlign: 'center',
-    fontSize: 10,
-    lineHeight: 14,
-  },
-
-  compactTileStation: {
-    fontSize: 9,
-    lineHeight: 12,
-  },
-
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    width: '100%',
-  },
-
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-
-  compactStatusDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-  },
-
-  statusText: {
-    fontSize: 9,
-    fontWeight: '600',
-    flexShrink: 1,
-  },
-
-  compactStatusText: {
-    fontSize: 8,
-    lineHeight: 11,
-  },
-
-  // Empty state
-  emptyState: {
-    padding: 24,
-    borderWidth: 1,
-    borderRadius: 14,
-    alignItems: 'center',
-    gap: 12,
-  },
-
-  emptyDescription: {
-    textAlign: 'center',
-  },
-
-  clearFiltersButton: {
-    borderRadius: 20,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    marginTop: 4,
-  },
+  container: { flex: 1 }, scroll: { alignItems: 'center' },
+  content: { width: '100%', maxWidth: MaxContentWidth, paddingHorizontal: 20, paddingTop: 12, gap: Spacing.four },
+  branchCard: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 10, minHeight: 84, borderWidth: 1, borderRadius: 16 },
+  branchCopy: { flex: 1, minWidth: 0, gap: 5 }, branchName: { fontSize: 18, fontWeight: '800' }, branchSubtitle: { fontSize: 12, lineHeight: 16 },
+  branchPhoto: { width: 70, height: 57, borderRadius: 8 },
+  filterSection: { gap: 16 }, searchBar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, borderRadius: 15, minHeight: 52 },
+  searchInput: { flex: 1, minWidth: 0, fontSize: 14, minHeight: 48, paddingVertical: 0 },
+  filters: { gap: 8, alignItems: 'center' }, filter: { borderWidth: 1, borderRadius: 24, minHeight: 40, justifyContent: 'center', paddingHorizontal: 16 }, filterText: { fontSize: 13, fontWeight: '700' },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 9 }, legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 }, legendDot: { width: 10, height: 10, borderRadius: 5 }, legendText: { fontSize: 11 },
+  tile: { flex: 1, borderWidth: 1.5, borderRadius: 12, alignItems: 'center', padding: 5, gap: 3, overflow: 'hidden' },
+  tilePhoto: { width: '100%', flex: 1, minHeight: 28, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: 7 }, photo: { width: '100%', height: '100%' },
+  tileCopy: { alignItems: 'center', gap: 2, width: '100%' }, tileName: { fontSize: 11, lineHeight: 13, fontWeight: '700', textAlign: 'center' }, station: { fontSize: 10, textAlign: 'center' }, cornerDot: { position: 'absolute', right: 5, top: 5, width: 10, height: 10, borderRadius: 5 },
+  listTile: { flexDirection: 'row', alignItems: 'center', minHeight: 78, gap: 9, borderRadius: 13, borderWidth: 1, padding: 8 }, listPhoto: { width: 65, height: 59, alignItems: 'center', justifyContent: 'center', borderRadius: 8, overflow: 'hidden' }, listCopy: { flex: 1, minWidth: 0, gap: 4 }, listName: { fontSize: 14, fontWeight: '700' }, listStation: { fontSize: 11 }, badge: { maxWidth: 96, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 16 }, badgeText: { fontSize: 10, fontWeight: '700', textAlign: 'center' },
+  empty: { borderWidth: 1, borderRadius: 16, alignItems: 'center', gap: 12, padding: 20 }, emptyText: { fontSize: 14, lineHeight: 20, textAlign: 'center' }, action: { paddingHorizontal: 20, minHeight: 44, justifyContent: 'center', borderRadius: 24 }, actionText: { fontSize: 14, fontWeight: '700' },
 });
-
